@@ -85,16 +85,33 @@ class RitmoDeLaCorridaTest {
         assertFalse(cinco.pausada());
         servicio.cancelar(cinco.id());
         esperarFin(cinco.id());
-        ResumenCorrida colapso = arrancar(TipoEscenario.COLAPSO);
+        ResumenCorrida colapso = arrancarCuandoSeLibere(TipoEscenario.COLAPSO);
         assertNull(colapso.multiplicador(), "el colapso conserva su reloj libre");
         servicio.cancelar(colapso.id());
     }
 
+    // Recien arrancada la corrida esta PREPARADA: se espera a un estado final, no solo a dejar EN_CURSO.
     void esperarFin(String id) {
         long limite = System.currentTimeMillis() + 10_000;
-        while (servicio.listar().stream().anyMatch(r -> r.id().equals(id) && r.estado().name().equals("EN_CURSO"))
+        while (servicio.listar().stream().anyMatch(r -> r.id().equals(id)
+                        && (r.estado().name().equals("EN_CURSO") || r.estado().name().equals("PREPARADA")))
                 && System.currentTimeMillis() < limite) {
             java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L);
+        }
+    }
+
+    // La reserva se libera al cerrar el hilo de la corrida, un instante despues de su estado final.
+    ResumenCorrida arrancarCuandoSeLibere(TipoEscenario tipo) {
+        long limite = System.currentTimeMillis() + 10_000;
+        while (true) {
+            try {
+                return arrancar(tipo);
+            } catch (ConflictoDeEstado e) {
+                if (System.currentTimeMillis() > limite) {
+                    throw e;
+                }
+                java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L);
+            }
         }
     }
 
