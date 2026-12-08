@@ -153,7 +153,8 @@ public final class Educacion {
         this.parametros = parametros;
         this.presupuesto = presupuesto;
         this.estabilidad = estabilidad;
-        this.contadorMargen = new ContadorMargen(instancia, tareas, programador, parametros.fraccionMargenPlazo());
+        this.contadorMargen = new ContadorMargen(instancia, tareas, programador, parametros.fraccionMargenPlazo(),
+                parametros.fraccionMargenPrioridadAlta());
         this.cantidadTareas = tareas.cantidad();
         this.cantidadUnidades = instancia.cantidadUnidades();
 

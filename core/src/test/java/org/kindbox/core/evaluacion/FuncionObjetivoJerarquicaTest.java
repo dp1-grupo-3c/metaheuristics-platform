@@ -122,9 +122,9 @@ class FuncionObjetivoJerarquicaTest {
     }
 
     @Test
-    @DisplayName("Un pedido que llega con menos del 10 % de su plazo de margen pesa mas que el costo")
+    @DisplayName("Un pedido que llega con menos margen del exigido pesa mas que el costo")
     void losPedidosSinMargenPrecedenAlCosto() {
-        // Prioritario de 4 h registrado a las 05:00: vence a las 09:00 y exige 24 min de margen.
+        // Prioritario de 4 h registrado a las 05:00: vence a las 09:00 y, como P1, exige 48 min de margen.
         List<Pedido> pedidos = List.of(
                 InstanciasDePrueba.pedido(0, 30, 20, 4, 300, 4),
                 InstanciasDePrueba.pedido(1, 40, 30, 6, 0, 36));
@@ -137,14 +137,14 @@ class FuncionObjetivoJerarquicaTest {
                 List.of(Parada.entrega(nodo, 0, 4, 530, 590, 10), Parada.entrega(nodo, 1, 6, 600, 660, 0)))),
                 Map.of(), ValorObjetivo.cero());
         Solucion caraConMargen = solucion(instancia, List.of(new Ruta("TA01", TipoUnidad.AUTO, Ciudad.nodo(27, 14), 420,
-                List.of(Parada.entrega(nodo, 0, 4, 500, 560, 30), Parada.entrega(nodo, 1, 6, 600, 660, 0)))),
+                List.of(Parada.entrega(nodo, 0, 4, 480, 540, 30), Parada.entrega(nodo, 1, 6, 600, 660, 0)))),
                 Map.of(), ValorObjetivo.cero());
 
         ValorObjetivo alFilo = objetivo.evaluar(instancia, barataAlFilo);
         ValorObjetivo conMargen = objetivo.evaluar(instancia, caraConMargen);
 
-        assertEquals(1, alFilo.pedidosSinMargen(), "llega a las 08:50, con 10 min de los 24 exigidos");
-        assertEquals(0, conMargen.pedidosSinMargen(), "llega a las 08:20, con 40 min");
+        assertEquals(1, alFilo.pedidosSinMargen(), "llega a las 08:50, con 10 min de los 48 exigidos");
+        assertEquals(0, conMargen.pedidosSinMargen(), "llega a las 08:00, con 60 min");
         assertTrue(conMargen.mejorQue(alFilo), "el nivel de margen decide antes que el costo");
         assertTrue(new ValorObjetivo(0, 0.0, 0.0, 0.0, 5).mejorQue(new ValorObjetivo(1, 0.0, 0.0, 0.0, 0)),
                 "el margen nunca pesa mas que dejar un pedido sin atender");
@@ -152,6 +152,39 @@ class FuncionObjetivoJerarquicaTest {
                 "con fraccion cero el nivel queda anulado");
         assertEquals(24, FuncionObjetivoJerarquica.margenExigido(instancia, 0, 0.10));
         assertEquals(216, FuncionObjetivoJerarquica.margenExigido(instancia, 1, 0.10));
+    }
+
+    @Test
+    @DisplayName("P1 y P2 exigen el 20 % de su plazo como margen; las demas prioridades, el 10 %")
+    void laPrioridadAltaExigeMasMargenSinCambiarElOrdenDelObjetivo() {
+        // Plazos de P1, P2, P3, P4 y normal.
+        int[] plazos = {4, 8, 12, 18, 36};
+        long[] esperado = {48, 96, 72, 108, 216};
+        List<Pedido> pedidos = new ArrayList<>();
+        for (int i = 0; i < plazos.length; i++) {
+            pedidos.add(InstanciasDePrueba.pedido(i, 30, 20, 1, 0, plazos[i]));
+        }
+        InstanciaPlanificacion instancia = InstanciasDePrueba.fotografia(InstanciasDePrueba.INICIO_MANANA, pedidos,
+                List.of(InstanciasDePrueba.unidad("TA01", InstanciasDePrueba.INICIO_MANANA)),
+                InstanciasDePrueba.FIN_MANANA, InstanciasDePrueba.parametros());
+        for (int i = 0; i < plazos.length; i++) {
+            assertEquals(esperado[i], FuncionObjetivoJerarquica.margenExigido(instancia, i,
+                    FuncionObjetivoJerarquica.FRACCION_MARGEN_PLAZO, FuncionObjetivoJerarquica.FRACCION_MARGEN_PRIORIDAD_ALTA),
+                    "plazo de " + plazos[i] + " h");
+        }
+        assertEquals(0.20, objetivo.fraccionMargenPrioridadAlta());
+        assertEquals(0.10, new FuncionObjetivoJerarquica(0.10).fraccionMargenPrioridadAlta(),
+                "con una sola fraccion rige para todas las prioridades, como antes");
+        // Un P1 que llega 40 min antes de su limite cumplia el 10 % y no cumple el 20 %.
+        List<Pedido> unP1 = List.of(InstanciasDePrueba.pedido(0, 30, 20, 4, 300, 4));
+        InstanciaPlanificacion soloP1 = InstanciasDePrueba.fotografia(InstanciasDePrueba.INICIO_MANANA, unP1,
+                List.of(InstanciasDePrueba.unidad("TA01", InstanciasDePrueba.INICIO_MANANA)),
+                InstanciasDePrueba.FIN_MANANA, InstanciasDePrueba.parametros());
+        Solucion a40 = solucion(soloP1, List.of(new Ruta("TA01", TipoUnidad.AUTO, Ciudad.nodo(27, 14), 420,
+                List.of(Parada.entrega(Ciudad.nodo(30, 20), 0, 4, 500, 560, 10)))), Map.of(), ValorObjetivo.cero());
+        assertEquals(1, objetivo.evaluar(soloP1, a40).pedidosSinMargen());
+        assertEquals(0, new FuncionObjetivoJerarquica(0.10).evaluar(soloP1, a40).pedidosSinMargen());
+        assertEquals(0, objetivo.evaluar(soloP1, a40).h(), "el margen no deja el pedido sin atender");
     }
 
     @Test

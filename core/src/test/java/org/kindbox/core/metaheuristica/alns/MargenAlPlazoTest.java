@@ -114,12 +114,13 @@ class MargenAlPlazoTest {
                         InstanciasDePrueba.pedido(4, 30, 14, 1, AHORA, 36)),
                 List.of(InstanciasDePrueba.unidadEn("TA01", 27, 14, AHORA)), 1440, InstanciasDePrueba.parametros());
         EstadoAlns estado = new EstadoAlns(instancia, new ProgramadorRuta(instancia));
-        long[] esperada = {144, 168, 192, 228, 336};
+        // P1 y P2 exigen el 20 % de su plazo (48 y 96 min); el resto, el 10 %.
+        long[] esperada = {168, 216, 192, 228, 336};
         for (int id = 0; id < esperada.length; id++) {
             assertEquals(esperada[id], estado.ventanaCompromiso(instancia.indiceDePedido(id)), "pedido " + id);
         }
         // Con el nivel de margen anulado queda la ventana fija de antes, 2 h para todos.
-        EstadoAlns sinMargen = new EstadoAlns(instancia, new TareasAlns(instancia), new ProgramadorRuta(instancia), 30, 0.0);
+        EstadoAlns sinMargen = new EstadoAlns(instancia, new TareasAlns(instancia), new ProgramadorRuta(instancia), 30, 0.0, 0.0);
         assertEquals(120, sinMargen.ventanaCompromiso(instancia.indiceDePedido(4)));
     }
 

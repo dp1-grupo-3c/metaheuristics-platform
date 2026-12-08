@@ -16,7 +16,8 @@ import org.kindbox.core.problema.ValorObjetivo;
  * <p>El nivel 1, dominante, minimiza {@code H}, el numero de pedidos que quedan con
  * remanente sin asignar. A igual H se minimiza la urgencia de los no atendidos; despues, el
  * numero de pedidos asignados que llegan con menos margen que una fraccion de su plazo
- * ({@link #FRACCION_MARGEN_PLAZO} por defecto); y despues se minimiza {@code S}, la suma sobre las
+ * ({@link #FRACCION_MARGEN_PLAZO} por defecto, y {@link #FRACCION_MARGEN_PRIORIDAD_ALTA} en los
+ * prioritarios de plazo corto); y despues se minimiza {@code S}, la suma sobre las
  * unidades de los kilometros recorridos por el costo por kilometro de su tipo. La
  * comparacion lexicografica vive en {@link ValorObjetivo}: una solucion con {@code H} mayor
  * que cero nunca se prefiere a una con {@code H} igual a cero, sea cual sea su costo.</p>
@@ -44,22 +45,48 @@ public final class FuncionObjetivoJerarquica implements FuncionObjetivo {
     /** Fraccion del plazo que un pedido debe conservar como margen si no se configura otra. */
     public static final double FRACCION_MARGEN_PLAZO = 0.10;
 
+    /**
+     * Fraccion de margen de los pedidos de prioridad alta, P1 (4 h) y P2 (8 h): 48 y 96 minutos.
+     * Un plan los programaba a minutos del plazo, y un bloqueo que se activaba despues de
+     * planificar en su ultimo tramo los dejaba sin entrega posible. 48 minutos cubren un desvio
+     * de unos 10 km en bicicleta o 20 km en moto, y dejan a un P1 tres horas y doce minutos para
+     * llegar, suficientes para cruzar la ciudad en auto desde el central. Solo cambia el nivel
+     * de margen, no el orden de la funcion objetivo.
+     */
+    public static final double FRACCION_MARGEN_PRIORIDAD_ALTA = 0.20;
+
+    /** Plazo maximo, en horas, de un pedido de prioridad alta: P1 y P2. */
+    public static final int PLAZO_PRIORIDAD_ALTA_HORAS = 8;
+
     /** Tipos de unidad en orden fijo, para que la suma de {@code S} sea reproducible. */
     private static final TipoUnidad[] TIPOS = TipoUnidad.values();
 
     private final double fraccionMargenPlazo;
+    private final double fraccionMargenPrioridadAlta;
 
-    /** Objetivo con el margen por defecto del {@value #FRACCION_MARGEN_PLAZO} del plazo. */
+    /** Objetivo con los margenes por defecto: 10 % del plazo y 20 % en P1 y P2. */
     public FuncionObjetivoJerarquica() {
-        this(FRACCION_MARGEN_PLAZO);
+        this(FRACCION_MARGEN_PLAZO, FRACCION_MARGEN_PRIORIDAD_ALTA);
     }
 
     /**
+     * Objetivo con la misma fraccion de margen para todas las prioridades.
+     *
      * @param fraccionMargenPlazo fraccion del plazo total de cada pedido que su ultima llegada
      *                            debe dejar libre antes del limite; cero anula el nivel
      */
     public FuncionObjetivoJerarquica(double fraccionMargenPlazo) {
+        this(fraccionMargenPlazo, fraccionMargenPlazo);
+    }
+
+    /**
+     * @param fraccionMargenPlazo         fraccion del plazo que debe quedar libre en general
+     * @param fraccionMargenPrioridadAlta la de los pedidos de plazo de hasta
+     *                                    {@value #PLAZO_PRIORIDAD_ALTA_HORAS} h; las dos en cero anulan el nivel
+     */
+    public FuncionObjetivoJerarquica(double fraccionMargenPlazo, double fraccionMargenPrioridadAlta) {
         this.fraccionMargenPlazo = exigirFraccionMargen(fraccionMargenPlazo);
+        this.fraccionMargenPrioridadAlta = exigirFraccionMargen(fraccionMargenPrioridadAlta);
     }
 
     /** Valida una fraccion de margen del plazo, en {@code [0, 0.5]}. */
@@ -80,9 +107,25 @@ public final class FuncionObjetivoJerarquica implements FuncionObjetivo {
         return (long) Math.ceil(fraccion * instancia.pedidoPlazoHoras(pedido) * 60.0 - 1e-9);
     }
 
+    /**
+     * Margen minimo con la fraccion que corresponde a la prioridad del pedido: la de prioridad
+     * alta si su plazo es de hasta {@value #PLAZO_PRIORIDAD_ALTA_HORAS} h, la general si no.
+     * ALNS y HGS lo usan igual que este objetivo, de modo que los tres cuentan lo mismo.
+     */
+    public static long margenExigido(InstanciaPlanificacion instancia, int pedido, double fraccion,
+                                     double fraccionPrioridadAlta) {
+        boolean alta = instancia.pedidoPlazoHoras(pedido) <= PLAZO_PRIORIDAD_ALTA_HORAS;
+        return margenExigido(instancia, pedido, alta ? fraccionPrioridadAlta : fraccion);
+    }
+
     /** Fraccion del plazo que este objetivo exige como margen. */
     public double fraccionMargenPlazo() {
         return fraccionMargenPlazo;
+    }
+
+    /** Fraccion del plazo que este objetivo exige como margen a P1 y P2. */
+    public double fraccionMargenPrioridadAlta() {
+        return fraccionMargenPrioridadAlta;
     }
 
     @Override
@@ -117,7 +160,7 @@ public final class FuncionObjetivoJerarquica implements FuncionObjetivo {
                 pedidosNoAtendidos++;
                 urgencia += ValorObjetivo.urgenciaDe(instancia.pedidoMinutoLimiteEfectivo(i) - instancia.minutoActual());
             } else if (instancia.pedidoMinutoLimite(i) - ultimaLlegada[i]
-                    < margenExigido(instancia, i, fraccionMargenPlazo)) {
+                    < margenExigido(instancia, i, fraccionMargenPlazo, fraccionMargenPrioridadAlta)) {
                 pedidosSinMargen++;
             }
         }

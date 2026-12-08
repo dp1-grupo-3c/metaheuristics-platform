@@ -114,6 +114,7 @@ public final class ParametrosHgs {
 
     private boolean filtroCotaInferior = false;
     private double fraccionMargenPlazo = FuncionObjetivoJerarquica.FRACCION_MARGEN_PLAZO;
+    private double fraccionMargenPrioridadAlta = FuncionObjetivoJerarquica.FRACCION_MARGEN_PRIORIDAD_ALTA;
 
     /**
      * Fraccion del plazo de cada pedido que su llegada debe dejar libre: es el nivel de pedidos
@@ -125,6 +126,16 @@ public final class ParametrosHgs {
 
     public ParametrosHgs fraccionMargenPlazo(double valor) {
         this.fraccionMargenPlazo = FuncionObjetivoJerarquica.exigirFraccionMargen(valor);
+        return this;
+    }
+
+    /** La misma fraccion para los pedidos de prioridad alta, P1 y P2. */
+    public double fraccionMargenPrioridadAlta() {
+        return fraccionMargenPrioridadAlta;
+    }
+
+    public ParametrosHgs fraccionMargenPrioridadAlta(double valor) {
+        this.fraccionMargenPrioridadAlta = FuncionObjetivoJerarquica.exigirFraccionMargen(valor);
         return this;
     }
 
@@ -564,6 +575,7 @@ public final class ParametrosHgs {
                 + " maximoGeneraciones=" + maximoGeneraciones
                 + " maximoGeneracionesSinMejora=" + maximoGeneracionesSinMejora
                 + " filtroCotaInferior=" + filtroCotaInferior
-                + " fraccionMargenPlazo=" + fraccionMargenPlazo + "]";
+                + " fraccionMargenPlazo=" + fraccionMargenPlazo
+                + " fraccionMargenPrioridadAlta=" + fraccionMargenPrioridadAlta + "]";
     }
 }

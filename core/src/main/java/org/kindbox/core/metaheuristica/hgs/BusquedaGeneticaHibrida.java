@@ -135,7 +135,7 @@ public final class BusquedaGeneticaHibrida implements Algoritmo {
         }
         this.heuristica = heuristica;
         this.parametros = parametros;
-        this.funcionObjetivo = new FuncionObjetivoJerarquica(parametros.fraccionMargenPlazo());
+        this.funcionObjetivo = new FuncionObjetivoJerarquica(parametros.fraccionMargenPlazo(), parametros.fraccionMargenPrioridadAlta());
         this.semilla = semilla;
     }
 

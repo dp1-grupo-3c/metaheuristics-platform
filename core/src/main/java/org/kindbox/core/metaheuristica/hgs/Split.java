@@ -166,7 +166,8 @@ public final class Split {
         this.programador = programador;
         this.parametros = parametros;
         this.estabilidad = estabilidad;
-        this.contadorMargen = new ContadorMargen(instancia, tareas, programador, parametros.fraccionMargenPlazo());
+        this.contadorMargen = new ContadorMargen(instancia, tareas, programador, parametros.fraccionMargenPlazo(),
+                parametros.fraccionMargenPrioridadAlta());
         this.cantidadUnidades = instancia.cantidadUnidades();
         this.cantidadAlmacenes = instancia.cantidadAlmacenes();
 

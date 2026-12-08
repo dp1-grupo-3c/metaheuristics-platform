@@ -175,15 +175,17 @@ public final class EstadoAlns {
     /** Margen capturado de los parametros del algoritmo, sin depender de propiedades globales. */
     public EstadoAlns(InstanciaPlanificacion instancia, TareasAlns tareas,
                       ProgramadorRuta programador, int margenHolgura) {
-        this(instancia, tareas, programador, margenHolgura, FuncionObjetivoJerarquica.FRACCION_MARGEN_PLAZO);
+        this(instancia, tareas, programador, margenHolgura, FuncionObjetivoJerarquica.FRACCION_MARGEN_PLAZO,
+                FuncionObjetivoJerarquica.FRACCION_MARGEN_PRIORIDAD_ALTA);
     }
 
     /**
-     * @param fraccionMargenPlazo fraccion del plazo de cada pedido que su llegada debe dejar
-     *                            libre, la misma de la funcion objetivo del algoritmo
+     * @param fraccionMargenPlazo         fraccion del plazo de cada pedido que su llegada debe
+     *                                    dejar libre, la misma de la funcion objetivo del algoritmo
+     * @param fraccionMargenPrioridadAlta la de los pedidos P1 y P2
      */
-    public EstadoAlns(InstanciaPlanificacion instancia, TareasAlns tareas,
-                      ProgramadorRuta programador, int margenHolgura, double fraccionMargenPlazo) {
+    public EstadoAlns(InstanciaPlanificacion instancia, TareasAlns tareas, ProgramadorRuta programador,
+                      int margenHolgura, double fraccionMargenPlazo, double fraccionMargenPrioridadAlta) {
         if (margenHolgura < 0 || margenHolgura > 1440) {
             throw new IllegalArgumentException("Margen de holgura fuera de [0,1440]");
         }
@@ -217,10 +219,12 @@ public final class EstadoAlns {
             urgenciaDe[p] = ValorObjetivo.urgenciaDe(instancia.pedidoMinutoLimiteEfectivo(p) - instancia.minutoActual());
         }
         FuncionObjetivoJerarquica.exigirFraccionMargen(fraccionMargenPlazo);
+        FuncionObjetivoJerarquica.exigirFraccionMargen(fraccionMargenPrioridadAlta);
         this.margenExigido = new long[Math.max(1, cantidadPedidos)];
         this.sinMargen = new boolean[Math.max(1, cantidadPedidos)];
         for (int p = 0; p < cantidadPedidos; p++) {
-            margenExigido[p] = FuncionObjetivoJerarquica.margenExigido(instancia, p, fraccionMargenPlazo);
+            margenExigido[p] = FuncionObjetivoJerarquica.margenExigido(instancia, p, fraccionMargenPlazo,
+                    fraccionMargenPrioridadAlta);
         }
         this.tareasEnUnidadVigenteDe = new int[Math.max(1, cantidadPedidos)];
         this.unidadVigenteDe = PlanVigenteAlns.ninguno(cantidadPedidos).unidades();

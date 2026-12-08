@@ -146,7 +146,8 @@ public final class BusquedaAdaptativaVecindadAmplia implements Algoritmo {
 
     public BusquedaAdaptativaVecindadAmplia(HeuristicaConstructiva constructiva,
                                             ParametrosAlns parametros, long semilla) {
-        this(constructiva, parametros, new FuncionObjetivoJerarquica(parametros.fraccionMargenPlazo()), semilla);
+        this(constructiva, parametros, new FuncionObjetivoJerarquica(parametros.fraccionMargenPlazo(),
+                parametros.fraccionMargenPrioridadAlta()), semilla);
     }
 
     /**
@@ -290,9 +291,10 @@ public final class BusquedaAdaptativaVecindadAmplia implements Algoritmo {
 
         final int margenHolgura = parametros.holguraObjetivoMinutos();
         final double fraccionMargen = parametros.fraccionMargenPlazo();
-        final EstadoAlns vigente = new EstadoAlns(instancia, tareas, programador, margenHolgura, fraccionMargen);
-        final EstadoAlns candidato = new EstadoAlns(instancia, tareas, programador, margenHolgura, fraccionMargen);
-        final EstadoAlns mejor = new EstadoAlns(instancia, tareas, programador, margenHolgura, fraccionMargen);
+        final double fraccionAlta = parametros.fraccionMargenPrioridadAlta();
+        final EstadoAlns vigente = new EstadoAlns(instancia, tareas, programador, margenHolgura, fraccionMargen, fraccionAlta);
+        final EstadoAlns candidato = new EstadoAlns(instancia, tareas, programador, margenHolgura, fraccionMargen, fraccionAlta);
+        final EstadoAlns mejor = new EstadoAlns(instancia, tareas, programador, margenHolgura, fraccionMargen, fraccionAlta);
 
         // El plan vigente del apartado 11.4 se traduce a indices locales una sola vez, antes
         // de que la busqueda arranque: dentro del bucle el termino de estabilidad se resuelve

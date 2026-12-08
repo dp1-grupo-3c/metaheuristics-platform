@@ -127,14 +127,17 @@ public final class VerificarCorrecciones {
         // El riesgo de holgura (margen deseado de 30 min) solo desempata: sin el nivel de margen
         // del objetivo, el costo manda.
         var tareasDistintoCosto = new TareasAlns(distintoCosto);
-        var barato = new EstadoAlns(distintoCosto, tareasDistintoCosto, new ProgramadorRuta(distintoCosto), 30, 0.0);
-        var holgado = new EstadoAlns(distintoCosto, tareasDistintoCosto, new ProgramadorRuta(distintoCosto), 30, 0.0);
+        var barato = new EstadoAlns(distintoCosto, tareasDistintoCosto, new ProgramadorRuta(distintoCosto), 30, 0.0, 0.0);
+        var holgado = new EstadoAlns(distintoCosto, tareasDistintoCosto, new ProgramadorRuta(distintoCosto), 30, 0.0, 0.0);
         exigir(barato.insertar(0, 0, 0) && holgado.insertar(1, 0, 0), "Dos rutas factibles");
         exigir(barato.riesgoTemporal() > holgado.riesgoTemporal(), "Caso con sobrecosto mas robusto");
         exigir(barato.compararConHolgura(holgado) < 0, "El costo original domina a la holgura");
-        // Con el nivel de margen (10 % de 2 h = 12 min), llegar al filo pesa mas que el costo.
-        var baratoAlFilo = new EstadoAlns(distintoCosto, new ProgramadorRuta(distintoCosto));
-        var holgadoConMargen = new EstadoAlns(distintoCosto, new ProgramadorRuta(distintoCosto));
+        // Con el nivel de margen general (10 % de 2 h = 12 min), llegar al filo pesa mas que el
+        // costo. Se fija para todas las prioridades: este pedido de 2 h seria de prioridad alta.
+        var baratoAlFilo = new EstadoAlns(distintoCosto, new TareasAlns(distintoCosto), new ProgramadorRuta(distintoCosto),
+                30, 0.10, 0.10);
+        var holgadoConMargen = new EstadoAlns(distintoCosto, new TareasAlns(distintoCosto), new ProgramadorRuta(distintoCosto),
+                30, 0.10, 0.10);
         exigir(baratoAlFilo.insertar(0, 0, 0) && holgadoConMargen.insertar(1, 0, 0), "Dos rutas factibles");
         exigir(baratoAlFilo.pedidosSinMargen() == 1 && holgadoConMargen.pedidosSinMargen() == 0,
                 "El barato llega con menos de 12 min de margen");

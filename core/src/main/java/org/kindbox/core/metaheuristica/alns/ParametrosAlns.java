@@ -54,6 +54,7 @@ public final class ParametrosAlns {
     private boolean filtroCotaInferior = true;
     private int holguraObjetivoMinutos = 30;
     private double fraccionMargenPlazo = FuncionObjetivoJerarquica.FRACCION_MARGEN_PLAZO;
+    private double fraccionMargenPrioridadAlta = FuncionObjetivoJerarquica.FRACCION_MARGEN_PRIORIDAD_ALTA;
     private double factorPenalizacionMargen = 0.5;
 
     /**
@@ -66,6 +67,16 @@ public final class ParametrosAlns {
 
     public ParametrosAlns fraccionMargenPlazo(double valor) {
         this.fraccionMargenPlazo = FuncionObjetivoJerarquica.exigirFraccionMargen(valor);
+        return this;
+    }
+
+    /** La misma fraccion para los pedidos de prioridad alta, P1 y P2. */
+    public double fraccionMargenPrioridadAlta() {
+        return fraccionMargenPrioridadAlta;
+    }
+
+    public ParametrosAlns fraccionMargenPrioridadAlta(double valor) {
+        this.fraccionMargenPrioridadAlta = FuncionObjetivoJerarquica.exigirFraccionMargen(valor);
         return this;
     }
 
@@ -519,6 +530,7 @@ public final class ParametrosAlns {
                 + " holguraObjetivoMinutos=" + holguraObjetivoMinutos
                 + " filtroCotaInferior=" + filtroCotaInferior
                 + " fraccionMargenPlazo=" + fraccionMargenPlazo
+                + " fraccionMargenPrioridadAlta=" + fraccionMargenPrioridadAlta
                 + " factorPenalizacionMargen=" + factorPenalizacionMargen + "]";
     }
 }

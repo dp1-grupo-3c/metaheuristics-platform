@@ -167,7 +167,8 @@ public final class FabricaAlgoritmos {
                 .largo("maximoGeneraciones", ParametrosHgs::maximoGeneraciones)
                 .largo("maximoGeneracionesSinMejora", ParametrosHgs::maximoGeneracionesSinMejora)
                 .booleano("filtroCotaInferior", ParametrosHgs::filtroCotaInferior)
-                .real("fraccionMargenPlazo", ParametrosHgs::fraccionMargenPlazo);
+                .real("fraccionMargenPlazo", ParametrosHgs::fraccionMargenPlazo)
+                .real("fraccionMargenPrioridadAlta", ParametrosHgs::fraccionMargenPrioridadAlta);
     }
 
     private static Tabla<ParametrosAlns> tablaAlns() {
@@ -213,6 +214,7 @@ public final class FabricaAlgoritmos {
                 .entero("holguraObjetivoMinutos", ParametrosAlns::holguraObjetivoMinutos)
                 .booleano("filtroCotaInferior", ParametrosAlns::filtroCotaInferior)
                 .real("fraccionMargenPlazo", ParametrosAlns::fraccionMargenPlazo)
+                .real("fraccionMargenPrioridadAlta", ParametrosAlns::fraccionMargenPrioridadAlta)
                 .real("factorPenalizacionMargen", ParametrosAlns::factorPenalizacionMargen);
     }
 

@@ -27,7 +27,7 @@ final class ContadorMargen {
     private long[] llegadas = new long[16];
 
     ContadorMargen(InstanciaPlanificacion instancia, TareasEntrega tareas, ProgramadorRuta programador,
-                   double fraccionMargenPlazo) {
+                   double fraccionMargenPlazo, double fraccionMargenPrioridadAlta) {
         this.instancia = instancia;
         this.tareas = tareas;
         this.programador = programador;
@@ -36,7 +36,8 @@ final class ContadorMargen {
         this.ultimaLlegada = new long[n];
         this.tareasColocadas = new int[n];
         for (int p = 0; p < instancia.cantidadPedidos(); p++) {
-            margenExigido[p] = FuncionObjetivoJerarquica.margenExigido(instancia, p, fraccionMargenPlazo);
+            margenExigido[p] = FuncionObjetivoJerarquica.margenExigido(instancia, p, fraccionMargenPlazo,
+                    fraccionMargenPrioridadAlta);
         }
     }
 
