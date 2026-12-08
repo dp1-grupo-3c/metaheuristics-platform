@@ -202,6 +202,25 @@ public record ConfiguracionEscenario(
                 + " no valida: '" + texto + "'. Debe ser true o false");
     }
 
+    /**
+     * Replanificaciones por salto que se suponen al estimar la velocidad alcanzable: las
+     * periodicas mas las inmediatas (averias, bloqueos que cortan rutas, trasvases). Con la
+     * politica de bloqueos filtrada se midieron 1,27 en la simulacion de cinco dias.
+     */
+    public static final double REPLANIFICACIONES_POR_SALTO = 1.3;
+
+    /**
+     * Multiplicador mas alto que el reloj acompasado puede sostener. Cada planificacion
+     * detiene el reloj durante su presupuesto, que al acelerar baja hasta un piso; por encima
+     * de este valor el computo de un salto no cabe en su ventana de reloj de pared y la
+     * velocidad real queda por debajo de la elegida. Nunca es menor que 1.
+     */
+    public double multiplicadorMaximoAlcanzable() {
+        double ventanaMs = saltoMinutos * milisegundosPorMinutoSimulado();
+        long minimoMs = presupuestoPlanificacion(Double.POSITIVE_INFINITY).milisegundosTotales();
+        return Math.max(1.0, ventanaMs / (minimoMs * REPLANIFICACIONES_POR_SALTO));
+    }
+
     /** Milisegundos de reloj de pared que representa un minuto simulado. */
     public double milisegundosPorMinutoSimulado() {
         return 60_000.0 / factorAceleracion;

@@ -134,6 +134,15 @@ public class MotorEjecucion {
 
     private long replanificacionesLanzadas;
 
+    // Busqueda anticipada de la simulacion de cinco dias acompasada (ver lanzarAnticipada).
+    private ExecutorService buscadorAnticipado;
+    private Future<ResultadoPlanificacion> busquedaAnticipada;
+    private PresupuestoComputo presupuestoAnticipado;
+    private long minutoCompromiso = -1L;
+    private long semillaAnticipada;
+    private boolean periodicaPendiente;
+    private volatile long anticipadosDescartados;
+
     private int[] caminoTrabajo = new int[512];
     private int longitudTrabajo;
 
@@ -525,6 +534,7 @@ public class MotorEjecucion {
         Error fatal = null;
         try {
             mensaje = bucle();
+            descartarAnticipada();
         } catch (RuntimeException e) {
             estadoCorrida = EstadoCorrida.FALLIDA;
             mensaje = "Error interno en " + calendario.textoCorto(minutoActual) + ": " + e;
@@ -532,6 +542,11 @@ public class MotorEjecucion {
             estadoCorrida = EstadoCorrida.FALLIDA;
             mensaje = "Error irrecuperable en " + calendario.textoCorto(minutoActual) + ": " + e;
             fatal = e;
+        }
+        if (buscadorAnticipado != null) {
+            PresupuestoComputo enVuelo = presupuestoAnticipado;
+            if (enVuelo != null) enVuelo.cancelar();
+            buscadorAnticipado.shutdownNow();
         }
         ResultadoSimulacion resumen;
         candado.lock();
@@ -932,7 +947,26 @@ public class MotorEjecucion {
                 String detalle = motivos == null ? "SIN_MOTIVO_REGISTRADO" : String.join("|", motivos);
                 long minuto = minutoActual;
                 notificar(o -> o.alIniciarReplanificacion(minuto, detalle));
-                replanificar();
+                if (anticipada() && detalle.equals("PERIODICA")) {
+                    lanzarAnticipada();
+                } else if (anticipada()) {
+                    // Averia, bloqueo que corta una ruta, trasvase: una reparacion corta del plan
+                    // vigente lo deja factible sin detener el reloj y la busqueda completa sigue
+                    // en segundo plano desde el plan reparado, en lugar de la anterior.
+                    descartarAnticipada();
+                    replanificar(REPARACION_INMEDIATA_MS);
+                    lanzarAnticipada();
+                } else {
+                    // Una replanificacion inmediata reemplaza a la busqueda anticipada en curso.
+                    descartarAnticipada();
+                    replanificar();
+                }
+                return null;
+            }
+            case COMPROMISO_PLAN -> {
+                if (busquedaAnticipada != null && minutoActual >= minutoCompromiso) {
+                    comprometerAnticipada();
+                }
                 return null;
             }
             case FOTOGRAFIA -> {
@@ -951,7 +985,12 @@ public class MotorEjecucion {
         try {
             switch (evento.tipo()) {
                 case RECARGA_ALMACENES -> recargarAlmacenes();
-                case ACTIVACION_BLOQUEO, DESACTIVACION_BLOQUEO -> replanificarPorBloqueo();
+                case ACTIVACION_BLOQUEO -> {
+                    if (!filtrarBloqueos() || rutaPendienteBloqueada()) replanificarPorBloqueo();
+                }
+                case DESACTIVACION_BLOQUEO -> {
+                    if (!filtrarBloqueos()) replanificarPorBloqueo();
+                }
                 case CAMBIO_TURNO -> sortearAveriasDelTurno();
                 case INICIO_MANTENIMIENTO -> iniciarMantenimiento(evento.referencia());
                 case FIN_MANTENIMIENTO -> terminarMantenimiento(evento.referencia());
@@ -1022,6 +1061,43 @@ public class MotorEjecucion {
 
     private void replanificarPorBloqueo() {
         solicitarReplanificacion("BLOQUEO");
+    }
+
+    /**
+     * Propiedad de sistema que fija la politica de replanificacion por bloqueos en la
+     * simulacion de cinco dias: {@code filtrada} (por defecto) o {@code todos}, el
+     * comportamiento anterior, para comparar ambas.
+     */
+    public static final String PROPIEDAD_REPLANIFICACION_BLOQUEOS = "replanificacion.bloqueos";
+
+    /**
+     * En la simulacion de cinco dias no se replanifica por cada cambio de bloqueo. Cada
+     * replanificacion agota su presupuesto, y los inicios y fines de bloqueo casi duplicaban
+     * las periodicas: el computo superaba el tiempo de pared del dia y el reloj se atrasaba
+     * (medido con {@code MedirRitmo}). El fin de un bloqueo deja vigente un plan factible y la
+     * siguiente periodica aprovecha la calle liberada. El inicio solo obliga a replanificar si
+     * alguna ruta pendiente la cruza, porque las unidades siguen su camino comprometido sin
+     * consultar los bloqueos. El colapso y la operacion diaria conservan la politica anterior:
+     * el colapso porque su instante depende de cada replanificacion y no lo limita el reloj.
+     */
+    private boolean filtrarBloqueos() {
+        return configuracion.tipo() == TipoEscenario.SIMULACION_5D && !operacion
+                && !"todos".equalsIgnoreCase(System.getProperty(PROPIEDAD_REPLANIFICACION_BLOQUEOS, "filtrada"));
+    }
+
+    /** Si alguna unidad tiene por recorrer una calle bloqueada en el minuto actual. */
+    private boolean rutaPendienteBloqueada() {
+        boolean[] mascara = estado.bloqueos().mascaraBloqueada(minutoActual);
+        for (UnidadEnCurso u : estado.unidades()) {
+            int largo = u.longitudCamino();
+            for (int i = Math.max(0, u.indiceNodoActual(minutoActual)); i + 1 < largo; i++) {
+                int arista = RegistroBloqueos.aristaEntre(u.nodoEn(i), u.nodoEn(i + 1));
+                if (arista >= 0 && mascara[arista]) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void solicitarReplanificacion(String motivo) {
@@ -1363,6 +1439,15 @@ public class MotorEjecucion {
     }
 
     private void replanificar() {
+        replanificar(-1L);
+    }
+
+    /**
+     * Ejecuta el planificador y compromete su plan.
+     *
+     * @param presupuestoMs presupuesto de la llamada; negativo para el que fija la configuracion
+     */
+    private void replanificar(long presupuestoMs) {
         if (operacion && busqueda != null) {
             otraPlanificacion = true;
             return;
@@ -1382,6 +1467,7 @@ public class MotorEjecucion {
 
         PresupuestoComputo presupuesto = (operacion
                 ? PresupuestoComputo.deMilisegundos(presupuestoOperacionMs)
+                : presupuestoMs >= 0 ? PresupuestoComputo.deMilisegundos(presupuestoMs)
                 : configuracion.presupuestoPlanificacion(multiplicador))
                 .conReserva(PresupuestoComputo.RESERVA_CIERRE_MS).arrancar();
         presupuestoVigente = presupuesto;
@@ -1421,6 +1507,195 @@ public class MotorEjecucion {
         String nombre = plan.algoritmo();
         notificar(o -> o.alReplanificar(minuto, nombre, pendientes, noAtendidos, costo, milisegundos));
         notificar(o -> o.alPublicarPlan(minuto, fotografia.instancia(), plan));
+    }
+
+    // ------------------------------------------------------ busqueda anticipada
+
+    /**
+     * Propiedad de sistema que desactiva la busqueda anticipada con {@code false}. Esta activa
+     * por defecto: con la reparacion inmediata ante averias y bloqueos y la competencia entre
+     * el plan anticipado y el vigente al comprometer, la medicion de un dia a x1 (dos semillas)
+     * dejo la velocidad entre 0,97 y 1,04 del ideal en ventanas de 30 s, sin rafagas, sin
+     * planes infactibles y con el costo dentro del ruido entre corridas (+0,9 %).
+     */
+    public static final String PROPIEDAD_REPLANIFICACION_ASINCRONA = "replanificacion.asincrona";
+
+    /** Presupuesto de cada reparacion con que se compromete el plan anticipado. */
+    static final long REPARACION_ANTICIPADA_MS = 150L;
+
+    /** Presupuesto de la reparacion inmediata del plan vigente ante una averia o un bloqueo. */
+    static final long REPARACION_INMEDIATA_MS = 300L;
+
+    /**
+     * La replanificacion periodica de la simulacion de cinco dias acompasada busca en segundo
+     * plano mientras el reloj sigue con el plan vigente, en lugar de detenerlo durante todo el
+     * presupuesto. No se usa con el reloj libre ni en Max., donde no hay reloj que detener y
+     * los experimentos conservan su reproducibilidad, ni en el colapso o la operacion diaria.
+     */
+    private boolean anticipada() {
+        return configuracion.tipo() == TipoEscenario.SIMULACION_5D && !operacion
+                && configuracion.modoReloj() == ModoReloj.ACOMPASADO && multiplicador != MAXIMO
+                && algoritmo.admiteArranqueDesdePlanVigente()
+                && !"false".equalsIgnoreCase(System.getProperty(PROPIEDAD_REPLANIFICACION_ASINCRONA, "true"));
+    }
+
+    /**
+     * Toma la fotografia del minuto actual, lanza la busqueda completa en segundo plano y agenda
+     * su compromiso para cuando el reloj simulado haya recorrido el presupuesto. Si aun hay una
+     * en curso (presupuesto mayor que el salto), la periodica se lanza al comprometer aquella.
+     */
+    private void lanzarAnticipada() {
+        if (busquedaAnticipada != null) {
+            periodicaPendiente = true;
+            return;
+        }
+        ParametrosOperacion.Instantanea foto = parametros.instantanea();
+        boolean desdePlanVigente = configuracion.arranqueDesdePlanVigente();
+        Fotografia fotografia;
+        candado.lock();
+        try {
+            parametrosVigentes = foto;
+            fotografia = construirInstancia(foto, desdePlanVigente);
+        } finally {
+            candado.unlock();
+        }
+        PresupuestoComputo presupuesto = configuracion.presupuestoPlanificacion(multiplicador)
+                .conReserva(PresupuestoComputo.RESERVA_CIERRE_MS).arrancar();
+        presupuestoAnticipado = presupuesto;
+        presupuestoVigente = presupuesto;
+        if (cancelado) {
+            presupuesto.cancelar();
+        }
+        long semilla = Aleatorio.derivarSemilla(configuracion.semilla(), replanificacionesLanzadas++);
+        semillaAnticipada = semilla;
+        if (buscadorAnticipado == null) {
+            buscadorAnticipado = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread hilo = new Thread(r, "kindbox-busqueda-anticipada");
+                hilo.setDaemon(true);
+                return hilo;
+            });
+        }
+        busquedaAnticipada = buscadorAnticipado.submit(() -> fotografia.planVigente() == null
+                ? algoritmo.resolver(fotografia.instancia(), presupuesto, semilla)
+                : algoritmo.resolverDesde(fotografia.instancia(), presupuesto, semilla, fotografia.planVigente()));
+
+        double msPorMinuto = configuracion.milisegundosPorMinutoSimulado() / multiplicador;
+        long minutos = Math.max(1L, (long) Math.ceil(presupuesto.milisegundosTotales() / msPorMinuto));
+        minutoCompromiso = minutoActual + minutos;
+        cola.programar(minutoCompromiso, TipoEvento.COMPROMISO_PLAN);
+    }
+
+    /**
+     * Compromete el plan anticipado sobre el estado actual: lo adapta a una instancia fresca
+     * (lo ya entregado, la posicion de las unidades, los pedidos nuevos) y una reparacion
+     * corta, que parte de el, lo deja factible. Si la busqueda aun no termino, la espera.
+     */
+    private void comprometerAnticipada() {
+        ResultadoPlanificacion previo = esperarAnticipada();
+        if (previo == null) {
+            replanificar();
+            return;
+        }
+        ParametrosOperacion.Instantanea foto = parametros.instantanea();
+        Fotografia fotografia;
+        Solucion adaptada;
+        candado.lock();
+        try {
+            parametrosVigentes = foto;
+            // Con el plan vigente adaptado, que compite con el anticipado (ver abajo).
+            fotografia = construirInstancia(foto, true);
+            Map<String, Ruta> porUnidad = new HashMap<>();
+            for (Ruta r : previo.solucion().rutas()) porUnidad.put(r.codigoUnidad(), r);
+            adaptada = adaptarEntregas(fotografia.instancia(), fotografia.unidades(), fotografia.nodoRedireccion(),
+                    u -> {
+                        Ruta r = porUnidad.get(u.codigo());
+                        return r == null ? List.of() : r.paradas();
+                    });
+        } finally {
+            candado.unlock();
+        }
+        // El plan anticipado se calculo sobre la fotografia de hace unos minutos simulados. Se
+        // reparan el y el plan vigente sobre el estado actual y se compromete el mejor, de modo
+        // que un plan anticipado que quedo desactualizado no empeora lo que ya habia.
+        ResultadoPlanificacion plan = reparar(fotografia, adaptada);
+        if (fotografia.planVigente() != null) {
+            ResultadoPlanificacion vigente = reparar(fotografia, fotografia.planVigente());
+            if (vigente.solucion().valor().mejorQue(plan.solucion().valor())) {
+                plan = vigente;
+                anticipadosDescartados++;
+            }
+        }
+        presupuestoVigente = null;
+        ResultadoPlanificacion elegido = plan;
+
+        long milisegundos = previo.milisegundos() + elegido.milisegundos();
+        candado.lock();
+        try {
+            comprometer(fotografia, elegido.solucion());
+            estado.anotarEjecucionPlanificador(milisegundos);
+        } finally {
+            candado.unlock();
+        }
+        long minuto = minutoActual;
+        int pendientes = fotografia.instancia().cantidadPedidos();
+        notificar(o -> o.alReplanificar(minuto, elegido.algoritmo(), pendientes, elegido.solucion().h(),
+                elegido.solucion().costo(), milisegundos));
+        notificar(o -> o.alPublicarPlan(minuto, fotografia.instancia(), elegido));
+        if (periodicaPendiente) {
+            periodicaPendiente = false;
+            motivosReplanificacion.computeIfAbsent(minutoActual, k -> new LinkedHashSet<>()).add("PERIODICA");
+            cola.programar(minutoActual, TipoEvento.REPLANIFICACION);
+        }
+    }
+
+    /** Reparacion corta de {@code inicial} sobre la fotografia; desde cero si es null. */
+    private ResultadoPlanificacion reparar(Fotografia fotografia, Solucion inicial) {
+        PresupuestoComputo reparacion = PresupuestoComputo.deMilisegundos(REPARACION_ANTICIPADA_MS).arrancar();
+        presupuestoVigente = reparacion;
+        if (cancelado) {
+            reparacion.cancelar();
+        }
+        return inicial == null
+                ? algoritmo.resolver(fotografia.instancia(), reparacion, semillaAnticipada)
+                : algoritmo.resolverDesde(fotografia.instancia(), reparacion, semillaAnticipada, inicial);
+    }
+
+    /** Veces que, al comprometer, el plan vigente reparado fue mejor que el anticipado. */
+    public long anticipadosDescartados() {
+        return anticipadosDescartados;
+    }
+
+    /** Resultado de la busqueda anticipada, esperandola si hace falta; null si fallo o se cancelo. */
+    private ResultadoPlanificacion esperarAnticipada() {
+        Future<ResultadoPlanificacion> enVuelo = busquedaAnticipada;
+        busquedaAnticipada = null;
+        presupuestoAnticipado = null;
+        presupuestoVigente = null;
+        if (enVuelo == null) {
+            return null;
+        }
+        try {
+            return enVuelo.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            cancelado = true;
+            return null;
+        } catch (ExecutionException | java.util.concurrent.CancellationException e) {
+            return null;
+        }
+    }
+
+    /** Cancela la busqueda anticipada en curso y espera a que suelte el algoritmo. */
+    private void descartarAnticipada() {
+        PresupuestoComputo enVuelo = presupuestoAnticipado;
+        if (busquedaAnticipada == null) {
+            return;
+        }
+        if (enVuelo != null) {
+            enVuelo.cancelar();
+        }
+        esperarAnticipada();
+        periodicaPendiente = false;
     }
 
     private record Fotografia(InstanciaPlanificacion instancia, List<UnidadEnCurso> unidades,
@@ -1524,12 +1799,24 @@ public class MotorEjecucion {
 
     private Solucion planVigenteAdaptado(InstanciaPlanificacion instancia, List<UnidadEnCurso> planificables,
                                          int[] nodoRedireccion) {
+        return adaptarEntregas(instancia, planificables, nodoRedireccion, this::paradasPendientes);
+    }
+
+    /**
+     * Lleva las entregas que {@code paradasDe} da para cada unidad a la instancia: descarta los
+     * pedidos que ya no estan pendientes, recorta lo ya entregado y deja el resto en el banco.
+     * Las rutas parten de la posicion y el minuto disponible de la instancia; el algoritmo
+     * rehace los horarios y los abastecimientos al evaluarlas.
+     */
+    private Solucion adaptarEntregas(InstanciaPlanificacion instancia, List<UnidadEnCurso> planificables,
+                                     int[] nodoRedireccion,
+                                     java.util.function.Function<UnidadEnCurso, List<Parada>> paradasDe) {
         int[] asignado = new int[instancia.cantidadPedidos()];
         List<Ruta> rutas = new ArrayList<>(planificables.size());
         for (int i = 0; i < planificables.size(); i++) {
             UnidadEnCurso u = planificables.get(i);
             List<Parada> entregas = new ArrayList<>();
-            for (Parada p : paradasPendientes(u)) {
+            for (Parada p : paradasDe.apply(u)) {
                 if (p.tipo() != TipoParada.ENTREGA) {
                     continue;
                 }

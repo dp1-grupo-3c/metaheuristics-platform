@@ -148,7 +148,7 @@ class RitmoDeLaCorridaTest {
     void rechazaValoresInvalidosYCorridasTerminadas() {
         ResumenCorrida resumen = arrancar(TipoEscenario.SIMULACION_5D);
         String id = resumen.id();
-        assertThrows(SolicitudInvalida.class, () -> servicio.ritmo(id, new SolicitudRitmo(3, null, null)));
+        assertThrows(SolicitudInvalida.class, () -> servicio.ritmo(id, new SolicitudRitmo(4, null, null)));
         assertThrows(SolicitudInvalida.class, () -> servicio.ritmo(id, new SolicitudRitmo(5, true, null)));
         assertThrows(SolicitudInvalida.class, () -> servicio.ritmo(id, new SolicitudRitmo(null, null, null)));
         assertThrows(SolicitudInvalida.class, () -> servicio.ritmo(id, null));

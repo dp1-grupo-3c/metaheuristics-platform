@@ -43,6 +43,9 @@ import org.kindbox.core.simulacion.TipoEscenario;
  * @param multiplicador           velocidad de la simulacion, veces la base; {@code null} en
  *                                "maximo", con el reloj libre
  * @param pausada                 la corrida esta en pausa
+ * @param multiplicadorMaximo     multiplicador mas alto que el reloj puede sostener con el
+ *                                presupuesto de planificacion; los mayores quedan limitados
+ *                                por el planificador. {@code null} en la operacion dia a dia
  */
 public record ResumenCorrida(
         String id,
@@ -71,7 +74,8 @@ public record ResumenCorrida(
         String error,
         List<String> avisos,
         Double multiplicador,
-        boolean pausada) {
+        boolean pausada,
+        Double multiplicadorMaximo) {
 
     /**
      * Copia defensiva que conserva el orden del mapa recibido, que es el del enumerado de

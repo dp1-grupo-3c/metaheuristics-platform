@@ -410,8 +410,12 @@ public class ServicioSimulacion {
         return resultado;
     }
 
-    /** Multiplicadores que admite la velocidad de la simulacion, ademas del maximo. */
-    static final List<Integer> MULTIPLICADORES = List.of(1, 2, 5, 10, 20);
+    /**
+     * Multiplicadores que admite la velocidad de la simulacion, ademas del maximo. El
+     * visualizador ofrece solo x1, x2 y x3, y de ellos los que la corrida puede sostener
+     * ({@code multiplicadorMaximo} del resumen); los demas se conservan por compatibilidad.
+     */
+    static final List<Integer> MULTIPLICADORES = List.of(1, 2, 3, 5, 10, 20);
 
     /**
      * Cambia la velocidad de la simulacion o la pausa sin reiniciar la corrida. Rige para
@@ -812,7 +816,8 @@ public class ServicioSimulacion {
                 activas, instantanea == null ? 0 : instantanea.metricas().unidadesEntregadas(),
                 fabrica.descripcion(), corrida.error(),
                 avisos, motor == null || motor.multiplicador() == MotorSimulacion.MAXIMO ? null : motor.multiplicador(),
-                motor != null && motor.pausada());
+                motor != null && motor.pausada(),
+                configuracion.tipo() == TipoEscenario.DIA_A_DIA ? null : configuracion.multiplicadorMaximoAlcanzable());
     }
 
     /**

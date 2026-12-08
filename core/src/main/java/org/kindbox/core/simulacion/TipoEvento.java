@@ -40,6 +40,12 @@ public enum TipoEvento {
     LLEGADA_A_PARADA,
     /** Una unidad termina el servicio de una parada y puede continuar. */
     FIN_SERVICIO,
+    /**
+     * Se compromete el plan que una busqueda anticipada calculo en segundo plano (simulacion de
+     * cinco dias acompasada). Va antes que la replanificacion para que una periodica del mismo
+     * minuto parta del plan recien comprometido.
+     */
+    COMPROMISO_PLAN,
     /** Se ejecuta el planificador sobre la totalidad de los pedidos pendientes. */
     REPLANIFICACION,
     /** Se toma una fotografia del estado para el visualizador. */
