@@ -70,8 +70,8 @@ class ControladorDatosTest {
     }
 
     @Test
-    void laFlotaNoSeReemplazaConUnaEjecucionActiva() throws Exception {
-        try (var reserva = coordinador.reservar("operaciones diarias")) {
+    void laFlotaNoSeReemplazaConUnaSimulacionActiva() throws Exception {
+        try (var reserva = coordinador.reservar("simulacion")) {
             mvc.perform(multipart("/api/datos/flota").file(archivo("flota.txt", "AUTO,3\n")))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.codigoError").value("CONFLICTO_ESTADO"));

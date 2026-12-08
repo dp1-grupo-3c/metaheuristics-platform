@@ -92,6 +92,20 @@ Los tipos de averia admitidos son 1, 2 y 3. La unidad debe pertenecer a la flota
 
 Las velocidades deben ser positivas y finitas, con claves `AUTO`, `MOTO` o `BICICLETA`. Los umbrales se envian juntos y cumplen `0 <= ambar < verde`. Los de ocupacion de las unidades, `ocupacionAmbar` y `ocupacionRojo`, tambien van juntos y cumplen `1 <= ocupacionAmbar < ocupacionRojo <= 100`. Cada operacion posee parametros independientes de los parametros globales de simulacion. El siguiente calculo captura una instantanea inmutable.
 
+## Configuracion con la operacion en curso
+
+Con la operacion en curso cada seccion de la configuracion sigue editable, pero no todas rigen igual:
+
+| Que | Endpoint | Cuando rige |
+|---|---|---|
+| Velocidad y semaforo (almacenes y ocupacion) | `PUT /api/operaciones/{id}/parametros` | En vivo, desde la siguiente planificacion |
+| Duracion de las averias | `PUT /api/parametros/averias` | Para las averias registradas desde ese momento |
+| Bloqueos y mantenimiento | `/api/datos/bloqueos...`, `/api/datos/mantenimiento`, `PUT`/`DELETE /api/datos/archivo` | En vivo: la operacion relee los dias agendados, agenda lo nuevo y replanifica |
+| Mapa y almacenes | `PUT /api/parametros/mundo` | Se guarda y queda `pendiente: true` hasta la proxima ejecucion |
+| Cantidad de unidades, archivo de flota y ventas | `PUT /api/parametros/flota`, `POST /api/datos/flota`, `POST /api/datos/ventas` | Desde la proxima operacion; la actual conserva su flota |
+
+El mapa cambia el identificador de los nodos, por eso no puede aplicarse a una operacion en marcha: `CoordinadorEjecucion` guarda el cambio y lo aplica al nucleo al reservar la siguiente ejecucion. Un mantenimiento quitado del archivo no libera a una unidad que ya lo empezo. Con una simulacion en curso, los datos, el mapa y la cantidad de unidades siguen respondiendo 409.
+
 ## Pedidos, calculo y consistencia
 
 Cada pedido expone datos del cliente, destino, cantidad, pendiente, prioridad, registro, limite, estado, indicador de incumplimiento, transiciones con fecha y `envios`, con la unidad, cantidad, almacen de carga, salida, llegada y paquetes de cada parte planificada. Los estados son `REGISTRADO`, `PLANIFICADO`, `EN_TRANSITO`, `EN_REPLANIFICACION`, `ENTREGADO_PARCIALMENTE`, `ENTREGADO` y `CANCELADO`. El alcance actual implementa el alta y la ejecucion; los endpoints de modificacion y cancelacion individual quedan para una ampliacion.

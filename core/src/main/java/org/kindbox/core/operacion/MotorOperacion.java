@@ -154,6 +154,21 @@ public final class MotorOperacion implements AutoCloseable, ObservadorSimulacion
         }
     }
 
+    /**
+     * Vuelve a leer bloqueos y mantenimiento de los dias ya agendados tras editar los datos,
+     * para que rijan sin esperar al cambio de dia. La flota no cambia: se lee solo al iniciar.
+     */
+    public synchronized void recargarEntorno() throws IOException {
+        exigirEnCurso();
+        var datos = fuente.cargar(fechaEntorno.minusDays(1), agendadoHasta, reloj.calendario());
+        bloqueosConocidos.clear();
+        bloqueosConocidos.addAll(datos.bloqueos());
+        avisos.addAll(datos.avisos());
+        ejecucion.recargarEntorno(List.copyOf(bloqueosConocidos), datos.mantenimientos(),
+                reloj.calendario().aMinutos(agendadoHasta.plusDays(1)));
+        publicar();
+    }
+
     private void cargarAgenda(LocalDate fecha, RepositorioDatos.DatosEscenario datos) {
         bloqueosConocidos.removeIf(bloqueo -> bloqueo.minutoFin() <= ejecucion.minutoActual());
         bloqueosConocidos.addAll(datos.bloqueos());

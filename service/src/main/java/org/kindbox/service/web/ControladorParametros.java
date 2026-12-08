@@ -136,7 +136,7 @@ public class ControladorParametros {
         return vista();
     }
 
-    // Se valida todo antes de aplicar; la velocidad va en caliente y la cantidad exige no tener ejecuciones.
+    // Se valida todo antes de aplicar; la velocidad va en caliente y la cantidad exige no tener una simulacion.
     @PutMapping("/flota")
     public synchronized VistaParametros flota(@RequestBody SolicitudFlota solicitud) {
         if (solicitud == null || solicitud.unidades() == null || solicitud.unidades().isEmpty()) {
@@ -181,8 +181,9 @@ public class ControladorParametros {
         Map<TipoUnidad, Integer> nuevas = new EnumMap<>(vigentes);
         nuevas.putAll(cantidades);
         if (!nuevas.equals(vigentes)) {
+            // La operacion diaria lee la flota solo al iniciar: el cambio queda para la proxima.
             String activa = coordinador.ejecucionActiva();
-            if (activa != null) {
+            if (activa != null && !coordinador.operacionEnCurso()) {
                 throw new ConflictoDeEstado("Hay una ejecucion activa de " + activa
                         + "; la cantidad de unidades solo se puede cambiar sin ejecuciones en curso");
             }

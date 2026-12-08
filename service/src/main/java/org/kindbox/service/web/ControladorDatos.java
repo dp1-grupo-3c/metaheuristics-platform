@@ -19,8 +19,10 @@ import org.kindbox.service.error.ErrorDeDatos;
 import org.kindbox.service.error.RecursoNoEncontrado;
 import org.kindbox.service.error.SolicitudInvalida;
 import org.kindbox.service.operacion.CoordinadorEjecucion;
+import org.kindbox.service.operacion.ServicioOperacion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,10 +43,19 @@ public class ControladorDatos {
 
     private final RepositorioDatos repositorio;
     private final CoordinadorEjecucion coordinador;
+    // Null en las pruebas que no levantan la operacion diaria.
+    private final ServicioOperacion operacion;
 
     public ControladorDatos(RepositorioDatos repositorio, CoordinadorEjecucion coordinador) {
+        this(repositorio, coordinador, null);
+    }
+
+    @Autowired
+    public ControladorDatos(RepositorioDatos repositorio, CoordinadorEjecucion coordinador,
+                            ServicioOperacion operacion) {
         this.repositorio = repositorio;
         this.coordinador = coordinador;
+        this.operacion = operacion;
     }
 
     @GetMapping
@@ -56,25 +67,38 @@ public class ControladorDatos {
         }
     }
 
-    /** Los datos solo se cargan antes de los escenarios: con una ejecucion en curso se rechaza. */
-    private void exigirSinEjecucion(String que) {
+    /**
+     * Una simulacion lee sus datos al arrancar, de modo que con una en curso se rechaza el
+     * cambio. La operacion diaria si lo admite: ver {@link #aplicarEnOperacion()}.
+     */
+    private void exigirSinSimulacion(String que) {
         String activa = coordinador.ejecucionActiva();
-        if (activa != null) {
+        if (activa != null && !coordinador.operacionEnCurso()) {
             throw new ConflictoDeEstado("Hay una ejecucion activa de " + activa
-                    + "; " + que + " solo se puede cargar sin ejecuciones en curso");
+                    + "; " + que + " solo se puede cargar sin simulaciones en curso");
+        }
+    }
+
+    /**
+     * Tras guardar, la operacion en curso relee bloqueos y mantenimiento, que rigen de
+     * inmediato. La flota y las ventas no cambian la operacion: rigen desde la proxima.
+     */
+    private void aplicarEnOperacion() {
+        if (operacion != null && coordinador.operacionEnCurso() && operacion.recargarEntorno()) {
+            LOG.info("Bloqueos y mantenimiento recargados en la operacion diaria en curso");
         }
     }
 
     @PostMapping("/flota")
     public RepositorioDatos.ArchivoGuardado flota(@RequestParam("archivo") MultipartFile archivo) {
-        exigirSinEjecucion("la flota");
+        exigirSinSimulacion("la flota");
         return guardar(archivo, "flota.txt", repositorio::guardarFlota);
     }
 
     @PostMapping("/ventas")
     public RepositorioDatos.ArchivoGuardado ventas(@RequestParam("archivo") MultipartFile archivo,
                                                    @RequestParam(name = "mes", required = false) String mes) {
-        exigirSinEjecucion("un archivo de ventas");
+        exigirSinSimulacion("un archivo de ventas");
         YearMonth periodo = mes == null || mes.isBlank() ? null : mes(mes);
         return guardar(archivo, "ventas.txt", origen -> repositorio.guardarVentas(periodo, origen));
     }
@@ -91,36 +115,38 @@ public class ControladorDatos {
     @PutMapping("/archivo")
     public RepositorioDatos.ArchivoGuardado reemplazar(@RequestParam("ruta") String ruta,
                                                        @RequestParam("archivo") MultipartFile archivo) {
-        exigirSinEjecucion("un archivo de datos");
+        exigirSinSimulacion("un archivo de datos");
         return guardar(archivo, Path.of(ruta).getFileName().toString(), origen -> repositorio.reemplazar(ruta, origen));
     }
 
     @DeleteMapping("/archivo")
     public void eliminar(@RequestParam("ruta") String ruta) {
-        exigirSinEjecucion("un archivo de datos");
+        exigirSinSimulacion("un archivo de datos");
         editarBloqueos(() -> {
             repositorio.eliminar(ruta);
             return null;
         });
         LOG.info("Archivo de datos {} borrado", ruta);
+        aplicarEnOperacion();
     }
 
     @PostMapping("/bloqueos")
     public RepositorioDatos.ArchivoGuardado bloqueos(@RequestParam("archivo") MultipartFile archivo,
                                                      @RequestParam(name = "mes", required = false) String mes) {
-        exigirSinEjecucion("un archivo de bloqueos");
+        exigirSinSimulacion("un archivo de bloqueos");
         YearMonth periodo = mes == null || mes.isBlank() ? null : mes(mes);
         return guardar(archivo, "bloqueos.txt", origen -> repositorio.guardarBloqueos(periodo, origen));
     }
 
-    // Se agrega al archivo del mes y rige desde la siguiente corrida.
+    // Se agrega al archivo del mes; rige desde la siguiente corrida o, en la operacion diaria, de inmediato.
     @PostMapping("/bloqueos/manual")
     public List<RepositorioDatos.ArchivoGuardado> bloqueoManual(@RequestBody SolicitudBloqueo solicitud) {
-        exigirSinEjecucion("un bloqueo");
+        exigirSinSimulacion("un bloqueo");
         int[] coordenadas = coordenadas(solicitud);
         List<RepositorioDatos.ArchivoGuardado> guardados = editarBloqueos(
                 () -> repositorio.agregarBloqueo(coordenadas, solicitud.inicio(), solicitud.fin()));
         LOG.info("Bloqueo manual de {} a {} agregado a {}", solicitud.inicio(), solicitud.fin(), guardados);
+        aplicarEnOperacion();
         return guardados;
     }
 
@@ -138,12 +164,13 @@ public class ControladorDatos {
                                                                     @PathVariable("linea") int linea,
                                                                     @RequestParam(name = "registro", required = false) String registro,
                                                                     @RequestBody SolicitudBloqueo solicitud) {
-        exigirSinEjecucion("un bloqueo");
+        exigirSinSimulacion("un bloqueo");
         YearMonth periodo = mes(mes);
         int[] coordenadas = coordenadas(solicitud);
         List<RepositorioDatos.ArchivoGuardado> guardados = editarBloqueos(() -> repositorio.reemplazarBloqueo(
                 periodo, linea, registro, coordenadas, solicitud.inicio(), solicitud.fin()));
         LOG.info("Bloqueo de la linea {} de {} reemplazado; archivos {}", linea, periodo, guardados);
+        aplicarEnOperacion();
         return guardados;
     }
 
@@ -151,10 +178,11 @@ public class ControladorDatos {
     public RepositorioDatos.ArchivoGuardado quitarBloqueo(@PathVariable("mes") String mes,
                                                           @PathVariable("linea") int linea,
                                                           @RequestParam(name = "registro", required = false) String registro) {
-        exigirSinEjecucion("un bloqueo");
+        exigirSinSimulacion("un bloqueo");
         YearMonth periodo = mes(mes);
         RepositorioDatos.ArchivoGuardado guardado = editarBloqueos(() -> repositorio.quitarBloqueo(periodo, linea, registro));
         LOG.info("Bloqueo de la linea {} de {} borrado; quedan {}", linea, periodo, guardado.registros());
+        aplicarEnOperacion();
         return guardado;
     }
 
@@ -203,7 +231,7 @@ public class ControladorDatos {
 
     @PostMapping("/mantenimiento")
     public RepositorioDatos.ArchivoGuardado mantenimiento(@RequestParam("archivo") MultipartFile archivo) {
-        exigirSinEjecucion("el mantenimiento");
+        exigirSinSimulacion("el mantenimiento");
         return guardar(archivo, "mantenimiento.txt",
                 origen -> repositorio.guardarMantenimiento(origen.getFileName().toString(), origen));
     }
@@ -226,6 +254,7 @@ public class ControladorDatos {
             }
             RepositorioDatos.ArchivoGuardado resultado = guardado.en(origen);
             LOG.info("Archivo de datos {} guardado con {} registros", resultado.ruta(), resultado.registros());
+            aplicarEnOperacion();
             return resultado;
         } catch (NoSuchElementException e) {
             throw new RecursoNoEncontrado(e.getMessage());

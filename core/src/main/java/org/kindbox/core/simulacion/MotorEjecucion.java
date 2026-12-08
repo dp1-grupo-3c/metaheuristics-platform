@@ -91,6 +91,7 @@ public class MotorEjecucion {
     private volatile long horizonteCargado;
     private volatile boolean datosAgotados;
     private List<Mantenimiento> mantenimientos;
+    private List<Bloqueo> bloqueosEntorno = List.of();
     private ExecutorService buscador;
     private Future<ResultadoPlanificacion> busqueda;
     private Fotografia fotografiaEnCalculo;
@@ -217,8 +218,43 @@ public class MotorEjecucion {
     public void actualizarEntorno(List<Bloqueo> bloqueos, List<Mantenimiento> nuevos) {
         exigirOperacion();
         estado.actualizarBloqueos(new RegistroBloqueos(bloqueos));
+        bloqueosEntorno = List.copyOf(bloqueos);
         mantenimientos = List.copyOf(nuevos);
         revisionMundo++;
+    }
+
+    /**
+     * Reemplaza los bloqueos y el mantenimiento de una operacion en curso, tras editar los datos.
+     * Agenda solo lo nuevo hasta {@code hasta}, el fin de los dias ya agendados, y replanifica.
+     * Un mantenimiento quitado del archivo no libera a una unidad que ya lo empezo.
+     */
+    public void recargarEntorno(List<Bloqueo> bloqueos, List<Mantenimiento> nuevos, long hasta) {
+        exigirOperacion();
+        java.util.Set<String> previos = new java.util.HashSet<>();
+        for (Bloqueo bloqueo : bloqueosEntorno) previos.add(clave(bloqueo));
+        List<Mantenimiento> anteriores = mantenimientos == null ? List.of() : mantenimientos;
+        actualizarEntorno(bloqueos, nuevos);
+        for (Bloqueo bloqueo : bloqueos) {
+            if (previos.contains(clave(bloqueo))) continue;
+            if (bloqueo.minutoInicio() >= minutoActual && bloqueo.minutoInicio() < hasta) {
+                cola.programar(bloqueo.minutoInicio(), TipoEvento.ACTIVACION_BLOQUEO);
+            }
+            if (bloqueo.minutoFin() >= minutoActual && bloqueo.minutoFin() < hasta) {
+                cola.programar(bloqueo.minutoFin(), TipoEvento.DESACTIVACION_BLOQUEO);
+            }
+        }
+        for (Mantenimiento mantenimiento : nuevos) {
+            long base = calendario.aMinutos(mantenimiento.fecha());
+            if (anteriores.contains(mantenimiento) || base + CalendarioEscenario.MINUTOS_POR_DIA <= minutoActual
+                    || base >= hasta) continue;
+            agendarMantenimiento(mantenimiento, base);
+        }
+        solicitarReplanificacion("ENTORNO");
+    }
+
+    // Bloqueo guarda sus nodos en un arreglo, que no entra en la igualdad del record.
+    private static String clave(Bloqueo bloqueo) {
+        return Arrays.toString(bloqueo.nodos()) + "@" + bloqueo.minutoInicio() + "-" + bloqueo.minutoFin();
     }
 
     public void agendarDia(long base, List<Bloqueo> bloqueos) {
@@ -233,16 +269,7 @@ public class MotorEjecucion {
             }
         }
         for (Mantenimiento mantenimiento : mantenimientos) {
-            if (calendario.aMinutos(mantenimiento.fecha()) != base) continue;
-            int unidad = estado.indiceDeUnidad(mantenimiento.codigoUnidad());
-            if (unidad < 0) continue;
-            if (base < minutoActual && minutoActual < fin) {
-                iniciarMantenimiento(unidad);
-                estado.unidad(unidad).unidad().minutoDisponibleDesde(fin);
-            } else if (base >= minutoActual) {
-                cola.programar(base, TipoEvento.INICIO_MANTENIMIENTO, unidad, 0);
-            }
-            if (fin > minutoActual) cola.programar(fin, TipoEvento.FIN_MANTENIMIENTO, unidad, 0);
+            if (calendario.aMinutos(mantenimiento.fecha()) == base) agendarMantenimiento(mantenimiento, base);
         }
         long recarga = base + Almacen.MINUTO_RECARGA_DIARIA;
         if (recarga >= minutoActual) cola.programar(recarga, TipoEvento.RECARGA_ALMACENES);
@@ -252,6 +279,19 @@ public class MotorEjecucion {
         for (long minuto = base; minuto < fin; minuto += configuracion.saltoMinutos()) {
             if (minuto >= minutoActual) cola.programar(minuto, TipoEvento.REPLANIFICACION);
         }
+    }
+
+    private void agendarMantenimiento(Mantenimiento mantenimiento, long base) {
+        long fin = base + CalendarioEscenario.MINUTOS_POR_DIA;
+        int unidad = estado.indiceDeUnidad(mantenimiento.codigoUnidad());
+        if (unidad < 0) return;
+        if (base < minutoActual && minutoActual < fin) {
+            iniciarMantenimiento(unidad);
+            estado.unidad(unidad).unidad().minutoDisponibleDesde(fin);
+        } else if (base >= minutoActual) {
+            cola.programar(base, TipoEvento.INICIO_MANTENIMIENTO, unidad, 0);
+        }
+        if (fin > minutoActual) cola.programar(fin, TipoEvento.FIN_MANTENIMIENTO, unidad, 0);
     }
 
     public void incorporarPedido(Pedido pedido) {

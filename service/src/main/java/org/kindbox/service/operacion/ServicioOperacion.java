@@ -84,7 +84,7 @@ public class ServicioOperacion implements AutoCloseable {
         } catch (java.time.DateTimeException | IllegalArgumentException e) {
             throw new SolicitudInvalida(e.getMessage(), e);
         }
-        CoordinadorEjecucion.Reserva nuevaReserva = coordinador.reservar("operaciones diarias");
+        CoordinadorEjecucion.Reserva nuevaReserva = coordinador.reservar(CoordinadorEjecucion.OPERACION);
         try {
             String id = "op-" + UUID.randomUUID();
             MotorOperacion motor = new MotorOperacion(id, configuracion, reloj, repositorio::cargarEntorno,
@@ -111,6 +111,24 @@ public class ServicioOperacion implements AutoCloseable {
         if (actual == null) return;
         actual.actualizar();
         liberarSiTermino();
+    }
+
+    /**
+     * Aplica a la operacion en curso los bloqueos y el mantenimiento recien guardados.
+     *
+     * @return si habia una operacion en curso que los recibio
+     */
+    public synchronized boolean recargarEntorno() {
+        if (actual == null || actual.vista().estado() != VistaOperacion.Estado.EN_CURSO) return false;
+        try {
+            actual.recargarEntorno();
+            return true;
+        } catch (IOException e) {
+            throw new ErrorDeDatos("Los datos se guardaron, pero la operacion en curso no pudo leerlos: "
+                    + e.getMessage(), e);
+        } catch (IllegalStateException e) {
+            return false;
+        }
     }
 
     public synchronized VistaOperacion actual() {
