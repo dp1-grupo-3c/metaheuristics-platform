@@ -59,6 +59,9 @@ public class MotorEjecucion {
 
     private static final long MAXIMA_ESPERA_MS = 200L;
 
+    /** Multiplicador del reloj libre: el motor no espera al reloj de pared. */
+    public static final double MAXIMO = Double.POSITIVE_INFINITY;
+
     private final RepositorioDatos.DatosEscenario datos;
     private final ConfiguracionEscenario configuracion;
     private final ParametrosOperacion parametros;
@@ -116,6 +119,15 @@ public class MotorEjecucion {
     private volatile ParametrosOperacion.Instantanea parametrosVigentes;
 
     private long nanoInicio;
+    // Ritmo de la corrida, que se cambia en caliente. El acompasamiento se mide desde el ancla:
+    // el tiempo activo y el minuto simulado del ultimo cambio, para no recuperar lo atrasado.
+    // Se leen y escriben bajo monitorEspera.
+    private volatile double multiplicador;
+    private volatile boolean pausada;
+    private long msAncla;
+    private long minutoAncla;
+    private long nanoPausa;
+    private long nanosPausados;
     private long minutoPrimerIncumplimiento = -1L;
     private int pedidoDelPrimerIncumplimiento = -1;
     private final Map<Long, LinkedHashSet<String>> motivosReplanificacion = new HashMap<>();
@@ -173,6 +185,8 @@ public class MotorEjecucion {
         this.minutoInicial = operacion ? 0L : configuracion.minutoInicial();
         datos = datos.sinPedidosAntesDe(minutoInicial);
         this.minutoActual = minutoInicial;
+        this.minutoAncla = minutoInicial;
+        this.multiplicador = configuracion.modoReloj() == ModoReloj.LIBRE ? MAXIMO : 1.0;
         this.datos = datos;
         this.configuracion = configuracion;
         this.parametros = parametros;
@@ -808,20 +822,32 @@ public class MotorEjecucion {
         }
     }
 
+    /**
+     * Espera a que el reloj de pared alcance {@code minutoObjetivo} segun el ritmo vigente. En
+     * pausa no deja avanzar el minuto simulado, pero si procesar lo que vence en el minuto
+     * actual, como una averia registrada durante la pausa.
+     */
     private boolean esperarReloj(long minutoObjetivo) {
-        if (configuracion.modoReloj() == ModoReloj.LIBRE) {
-            return !cancelado;
-        }
-        double milisegundosPorMinuto = configuracion.milisegundosPorMinutoSimulado();
         while (!cancelado) {
-            long objetivo = (long) ((minutoObjetivo - minutoInicial) * milisegundosPorMinuto);
-            long restante = objetivo - milisegundosReales();
-            if (restante <= 0) {
-                return true;
-            }
             synchronized (monitorEspera) {
                 if (cancelado) {
                     return false;
+                }
+                long restante;
+                if (pausada) {
+                    if (minutoObjetivo <= minutoActual) {
+                        return true;
+                    }
+                    restante = MAXIMA_ESPERA_MS;
+                } else if (multiplicador == MAXIMO) {
+                    return true;
+                } else {
+                    double milisegundosPorMinuto = configuracion.milisegundosPorMinutoSimulado() / multiplicador;
+                    long objetivo = msAncla + (long) ((minutoObjetivo - minutoAncla) * milisegundosPorMinuto);
+                    restante = objetivo - milisegundosReales();
+                    if (restante <= 0) {
+                        return true;
+                    }
                 }
                 try {
                     monitorEspera.wait(Math.min(restante, MAXIMA_ESPERA_MS));
@@ -850,8 +876,53 @@ public class MotorEjecucion {
         return alguna;
     }
 
+    /** Reloj de pared activo desde el arranque: no cuenta el tiempo en pausa. */
     private long milisegundosReales() {
-        return nanoInicio == 0L ? 0L : (System.nanoTime() - nanoInicio) / 1_000_000L;
+        if (nanoInicio == 0L) {
+            return 0L;
+        }
+        long ahora = pausada ? nanoPausa : System.nanoTime();
+        return (ahora - nanoInicio - nanosPausados) / 1_000_000L;
+    }
+
+    /**
+     * Cambia el ritmo de una corrida en curso sin reiniciarla.
+     *
+     * <p>El nuevo ritmo rige desde el minuto simulado actual: lo que el motor llevase de atraso
+     * o de adelanto respecto del reloj de pared no se recupera. El presupuesto de cada
+     * planificacion sigue al multiplicador solo en la simulacion de cinco dias y con el piso
+     * de {@link ConfiguracionEscenario#presupuestoPlanificacion(double)}.</p>
+     *
+     * @param nuevoMultiplicador veces la velocidad base de la corrida, al menos 1; {@link #MAXIMO}
+     *                           deja el reloj libre
+     * @param pausar             si la corrida queda en pausa
+     */
+    public void ritmo(double nuevoMultiplicador, boolean pausar) {
+        if (!(nuevoMultiplicador >= 1.0)) {
+            throw new IllegalArgumentException("El multiplicador debe ser al menos 1: " + nuevoMultiplicador);
+        }
+        synchronized (monitorEspera) {
+            long ahora = System.nanoTime();
+            if (pausar && !pausada) {
+                nanoPausa = ahora;
+            } else if (!pausar && pausada) {
+                nanosPausados += ahora - nanoPausa;
+            }
+            pausada = pausar;
+            msAncla = milisegundosReales();
+            minutoAncla = minutoActual;
+            multiplicador = nuevoMultiplicador;
+            monitorEspera.notifyAll();
+        }
+    }
+
+    /** Veces la velocidad base de la corrida; {@link #MAXIMO} con el reloj libre. */
+    public double multiplicador() {
+        return multiplicador;
+    }
+
+    public boolean pausada() {
+        return pausada;
     }
 
     private String procesar(Evento evento) {
@@ -1311,7 +1382,7 @@ public class MotorEjecucion {
 
         PresupuestoComputo presupuesto = (operacion
                 ? PresupuestoComputo.deMilisegundos(presupuestoOperacionMs)
-                : configuracion.presupuestoPlanificacion())
+                : configuracion.presupuestoPlanificacion(multiplicador))
                 .conReserva(PresupuestoComputo.RESERVA_CIERRE_MS).arrancar();
         presupuestoVigente = presupuesto;
         if (cancelado) {

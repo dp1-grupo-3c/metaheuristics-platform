@@ -40,6 +40,9 @@ import org.kindbox.core.simulacion.TipoEscenario;
  * @param motor                   motor de simulacion en uso
  * @param error                   detalle funcional si la corrida termina con FALLIDA
  * @param avisos                  archivos o registros que la carga del escenario no pudo leer
+ * @param multiplicador           velocidad de la simulacion, veces la base; {@code null} en
+ *                                "maximo", con el reloj libre
+ * @param pausada                 la corrida esta en pausa
  */
 public record ResumenCorrida(
         String id,
@@ -66,7 +69,9 @@ public record ResumenCorrida(
         int productosEntregados,
         String motor,
         String error,
-        List<String> avisos) {
+        List<String> avisos,
+        Double multiplicador,
+        boolean pausada) {
 
     /**
      * Copia defensiva que conserva el orden del mapa recibido, que es el del enumerado de

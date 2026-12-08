@@ -64,6 +64,9 @@ public record ConfiguracionEscenario(
      */
     public static final double FACTOR_COLAPSO = (double) HORIZONTE_5D_MINUTOS / 30;
 
+    /** Piso del presupuesto de planificacion al acelerar la simulacion de cinco dias. */
+    public static final long PRESUPUESTO_MINIMO_ACELERADO_MS = 2_000L;
+
     /**
      * Propiedad de sistema con que los ejecutables y el servicio activan el arranque desde el
      * plan vigente, sin recompilar y sin tocar la configuracion del escenario.
@@ -216,5 +219,30 @@ public record ConfiguracionEscenario(
             return PresupuestoComputo.deMilisegundosConPerfil(18_000L);
         }
         return presupuesto;
+    }
+
+    /**
+     * Presupuesto con la simulacion acelerada {@code multiplicador} veces.
+     *
+     * <p>Solo la simulacion de cinco dias lo ajusta: el 60 % del salto entre el K efectivo,
+     * {@code K * multiplicador}, con un piso de {@value #PRESUPUESTO_MINIMO_ACELERADO_MS} ms
+     * y nunca mas que el de x1. El piso es el extremo inferior del rango operativo del
+     * apartado 2.3 y el presupuesto con que la campana experimental valido los planes; por
+     * debajo de el, acelerar podria adelantar un colapso. Por eso la velocidad real queda
+     * limitada por el planificador. El colapso conserva su presupuesto fijo, del que depende
+     * el instante de colapso, y la operacion diaria no se acelera.</p>
+     *
+     * @param multiplicador veces la velocidad base; infinito es el reloj libre
+     */
+    public PresupuestoComputo presupuestoPlanificacion(double multiplicador) {
+        PresupuestoComputo base = presupuestoPlanificacion();
+        if (tipo != TipoEscenario.SIMULACION_5D || multiplicador <= 1.0) {
+            return base;
+        }
+        long teorico = Double.isInfinite(multiplicador) ? 0L : Math.round(saltoMinutos * 60.0
+                / (factorAceleracion * multiplicador) * PresupuestoComputo.FRACCION_EFECTIVA * 1000.0);
+        long milisegundos = Math.min(base.milisegundosTotales(), Math.max(PRESUPUESTO_MINIMO_ACELERADO_MS, teorico));
+        return milisegundos == base.milisegundosTotales() ? base
+                : PresupuestoComputo.deMilisegundosConPerfil(milisegundos);
     }
 }

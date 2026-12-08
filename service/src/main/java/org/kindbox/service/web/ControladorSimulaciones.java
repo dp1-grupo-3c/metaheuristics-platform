@@ -14,6 +14,7 @@ import org.kindbox.service.dto.ResultadoCargaAverias;
 import org.kindbox.service.dto.ResumenCorrida;
 import org.kindbox.service.dto.RutasPedido;
 import org.kindbox.service.dto.SolicitudAveria;
+import org.kindbox.service.dto.SolicitudRitmo;
 import org.kindbox.service.dto.SolicitudSimulacion;
 import org.kindbox.service.error.SolicitudInvalida;
 import org.kindbox.service.simulacion.ServicioSimulacion;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -86,6 +88,12 @@ public class ControladorSimulaciones {
     @DeleteMapping("/{id}")
     public ResumenCorrida cancelar(@PathVariable("id") String id) {
         return servicio.cancelar(id);
+    }
+
+    /** Velocidad de la simulacion y pausa, sin reiniciar la corrida; ver {@link SolicitudRitmo}. */
+    @PutMapping("/{id}/ritmo")
+    public ResumenCorrida ritmo(@PathVariable("id") String id, @RequestBody(required = false) SolicitudRitmo solicitud) {
+        return servicio.ritmo(id, solicitud);
     }
 
     /**

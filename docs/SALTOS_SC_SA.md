@@ -101,6 +101,24 @@ El factor de aceleración K convierte los saltos a tiempo real. En 5D, `K = 7 20
 
 En la simulación, el planificador corre dentro del hilo del motor. El consumo de pedidos se detiene mientras busca y luego se pone al día con el reloj.
 
+### Velocidad de la simulación
+
+`PUT /api/simulaciones/{id}/ritmo` cambia la velocidad (x1, x2, x5, x10, x20 o máximo) y la pausa sin reiniciar la corrida. El nuevo ritmo rige desde el minuto simulado actual; la pausa no cuenta como tiempo real. La operación diaria no se acelera.
+
+En 5D el presupuesto sigue a la velocidad, `60 % de Sa / (K × multiplicador)`, con un piso de 2 s y nunca más que el de x1:
+
+| Velocidad | Presupuesto teórico | Presupuesto aplicado |
+|---|---|---|
+| x1 | 4,5 s | 4,5 s |
+| x2 | 2,25 s | 2,25 s |
+| x5, x10, x20, máximo | 0,9 s o menos | 2 s |
+
+El piso es el extremo inferior del rango operativo de 2 a 18 s y el presupuesto con que la campaña experimental validó los planes. Como el motor espera al planificador, acelerar más allá del piso no reduce la calidad: la velocidad real queda limitada por el tiempo de planificación, y la barra superior muestra la velocidad real junto a la elegida.
+
+Medición del 2026-12-08: una 5D completa en máximo con los datos de `data_dp1` (desde el 2026-09-01, ALNS, Sa = 30) terminó CULMINADA, con 0 pedidos incumplidos de 795 registrados, en 13,7 minutos reales: K efectivo 527, es decir x2,2. Hubo 421 planificaciones, porque a las periódicas se suman las extraordinarias, y cada una usó el piso de 2 s.
+
+El colapso arranca en máximo, como antes, y conserva su presupuesto fijo de 4,5 s a cualquier velocidad, porque de él depende el instante de colapso.
+
 ## Otros saltos que no son Sc
 
 - **Fotografías del visualizador.** `minutosEntreFotografias` vale 5 min en 5D y 15 min en colapso. Solo define qué tan seguido se publica el estado; no consume datos.

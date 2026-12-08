@@ -60,6 +60,7 @@ import org.kindbox.service.dto.ReportePlan;
 import org.kindbox.service.dto.RespuestaAveria;
 import org.kindbox.service.dto.ResultadoCargaAverias;
 import org.kindbox.service.dto.ResumenCorrida;
+import org.kindbox.service.dto.SolicitudRitmo;
 import org.kindbox.service.dto.RutasPedido;
 import org.kindbox.service.dto.SolicitudSimulacion;
 import org.kindbox.service.error.ConflictoDeEstado;
@@ -409,6 +410,61 @@ public class ServicioSimulacion {
         return resultado;
     }
 
+    /** Multiplicadores que admite la velocidad de la simulacion, ademas del maximo. */
+    static final List<Integer> MULTIPLICADORES = List.of(1, 2, 5, 10, 20);
+
+    /**
+     * Cambia la velocidad de la simulacion o la pausa sin reiniciar la corrida. Rige para
+     * todas las sesiones, que reciben el resumen nuevo por el canal de la corrida.
+     *
+     * @throws ConflictoDeEstado si la corrida termino o es la operacion dia a dia, que corre
+     *                           en tiempo real
+     */
+    public ResumenCorrida ritmo(String id, SolicitudRitmo solicitud) {
+        Corrida corrida = requerir(id);
+        MotorSimulacion motor = corrida.motor();
+        if (!corrida.enCurso() || motor == null) {
+            throw new ConflictoDeEstado("La corrida " + id + " ya termino con estado " + corrida.estado());
+        }
+        if (corrida.configuracion().tipo() == TipoEscenario.DIA_A_DIA) {
+            throw new ConflictoDeEstado("La operacion dia a dia corre en tiempo real: su velocidad no se cambia");
+        }
+        if (solicitud == null || solicitud.multiplicador() == null && solicitud.maximo() == null
+                && solicitud.pausada() == null) {
+            throw new SolicitudInvalida("Indique multiplicador, maximo o pausada");
+        }
+        boolean maximo = Boolean.TRUE.equals(solicitud.maximo());
+        if (maximo && solicitud.multiplicador() != null) {
+            throw new SolicitudInvalida("Indique multiplicador o maximo, no ambos");
+        }
+        if (solicitud.multiplicador() != null && !MULTIPLICADORES.contains(solicitud.multiplicador())) {
+            throw new SolicitudInvalida("El multiplicador debe ser uno de " + MULTIPLICADORES
+                    + " y es " + solicitud.multiplicador());
+        }
+        double nuevo = maximo ? MotorSimulacion.MAXIMO
+                : solicitud.multiplicador() != null ? solicitud.multiplicador()
+                : Boolean.FALSE.equals(solicitud.maximo()) && motor.multiplicador() == MotorSimulacion.MAXIMO ? 1.0
+                : motor.multiplicador();
+        boolean pausa = solicitud.pausada() == null ? motor.pausada() : solicitud.pausada();
+        boolean cambiaVelocidad = nuevo != motor.multiplicador();
+        boolean cambiaPausa = pausa != motor.pausada();
+        motor.ritmo(nuevo, pausa);
+        if (cambiaVelocidad) {
+            corrida.anotarRitmo(motor.minutoActual(), "Velocidad de la simulacion cambiada a " + textoVelocidad(nuevo));
+        }
+        if (cambiaPausa) {
+            corrida.anotarRitmo(motor.minutoActual(), pausa ? "Simulacion en pausa" : "Simulacion reanudada");
+        }
+        LOG.info("Ritmo de la corrida {}: {}{}", id, textoVelocidad(nuevo), pausa ? ", en pausa" : "");
+        ResumenCorrida resumen = resumen(corrida);
+        publicador.publicar(MensajeVisualizador.TIPO_CORRIDA, id, resumen);
+        return resumen;
+    }
+
+    private static String textoVelocidad(double multiplicador) {
+        return multiplicador == MotorSimulacion.MAXIMO ? "maximo" : "x" + (int) multiplicador;
+    }
+
     /** Cancela la corrida, que es el boton Cancelar de la barra superior. */
     public ResumenCorrida cancelar(String id) {
         Corrida corrida = requerir(id);
@@ -755,7 +811,8 @@ public class ServicioSimulacion {
                 corrida.datos().unidades().size(),
                 activas, instantanea == null ? 0 : instantanea.metricas().unidadesEntregadas(),
                 fabrica.descripcion(), corrida.error(),
-                avisos);
+                avisos, motor == null || motor.multiplicador() == MotorSimulacion.MAXIMO ? null : motor.multiplicador(),
+                motor != null && motor.pausada());
     }
 
     /**

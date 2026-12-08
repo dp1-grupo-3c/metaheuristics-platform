@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -219,6 +220,62 @@ class MotorSimulacionTest {
         assertEquals(EstadoCorrida.CANCELADA, resultado.estado());
         assertTrue(resultado.minutoFinal() < (long) MINUTOS_POR_DIA,
                 "la cancelacion tiene que llegar antes del cierre del horizonte");
+    }
+
+    @Test
+    @DisplayName("La pausa congela el reloj simulado y el de pared, y el maximo termina la corrida sin reiniciarla")
+    void pausarAcelerarYReanudarSinReiniciar(@TempDir Path raiz) throws Exception {
+        MotorSimulacion motor = new MotorSimulacion(escenario(raiz, PRIMER_DIA),
+                configuracionAcompasada(PRIMER_DIA), new ParametrosOperacion(),
+                new PlanificadorConstructivo(), List.of());
+        CountDownLatch arranco = new CountDownLatch(1);
+        motor.agregarObservador(new ObservadorSimulacion() {
+            @Override
+            public void alTomarFotografia(InstantaneaSimulacion instantanea) {
+                arranco.countDown();
+            }
+        });
+        assertEquals(1.0, motor.multiplicador(), "acompasada arranca a x1");
+        Thread hilo = new Thread(motor::ejecutar, "simulacion-de-prueba");
+        hilo.start();
+        try {
+            assertTrue(arranco.await(10, TimeUnit.SECONDS), "la corrida no llego a arrancar");
+            motor.ritmo(20.0, false);
+            Thread.sleep(300);
+            assertTrue(motor.minutoActual() > 0, "a x20 la corrida avanza");
+
+            motor.ritmo(20.0, true);
+            // Lo que vencia en el minuto actual puede terminar de procesarse.
+            Thread.sleep(300);
+            long minutoEnPausa = motor.minutoActual();
+            long realEnPausa = motor.instantanea().milisegundosReales();
+            Thread.sleep(700);
+            assertTrue(motor.pausada());
+            assertEquals(minutoEnPausa, motor.minutoActual(), "en pausa el minuto simulado no avanza");
+            assertEquals(realEnPausa, motor.instantanea().milisegundosReales(), "la pausa no cuenta como tiempo real");
+
+            motor.ritmo(MotorEjecucion.MAXIMO, false);
+            hilo.join(TimeUnit.SECONDS.toMillis(30));
+            assertFalse(hilo.isAlive(), "en maximo la corrida termina sin esperar al reloj");
+            assertEquals(EstadoCorrida.CULMINADA, motor.estadoCorrida(), "la misma corrida culmina, sin reiniciarse");
+            assertEquals((long) MINUTOS_POR_DIA, motor.resultado().minutoFinal());
+        } finally {
+            motor.cancelar();
+            hilo.join(TimeUnit.SECONDS.toMillis(10));
+        }
+    }
+
+    @Test
+    @DisplayName("El multiplicador no admite valores menores que uno")
+    void elMultiplicadorEsAlMenosUno(@TempDir Path raiz) throws IOException {
+        MotorSimulacion motor = new MotorSimulacion(escenario(raiz, PRIMER_DIA),
+                configuracionAcompasada(PRIMER_DIA), new ParametrosOperacion(),
+                new PlanificadorConstructivo(), List.of());
+        assertThrows(IllegalArgumentException.class, () -> motor.ritmo(0.5, false));
+        assertThrows(IllegalArgumentException.class, () -> motor.ritmo(Double.NaN, false));
+        assertEquals(MotorEjecucion.MAXIMO, new MotorSimulacion(escenario(raiz, PRIMER_DIA),
+                configuracionLibre(PRIMER_DIA, 60), new ParametrosOperacion(), new PlanificadorConstructivo(),
+                List.of()).multiplicador(), "con el reloj libre arranca en maximo");
     }
 
     @Test

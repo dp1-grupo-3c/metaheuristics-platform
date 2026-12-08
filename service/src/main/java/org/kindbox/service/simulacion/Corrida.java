@@ -174,6 +174,11 @@ public final class Corrida implements ObservadorSimulacion {
         }
     }
 
+    /** Anota en la bitacora un cambio de velocidad de la simulacion o una pausa. */
+    public void anotarRitmo(long minutoSimulado, String mensaje) {
+        anotarEvento(minutoSimulado, Tono.VERDE, mensaje);
+    }
+
     private void anotarEvento(long minutoSimulado, Tono tono, String mensaje) {
         EventoCorrida evento = new EventoCorrida(datos.calendario().aFecha(minutoSimulado), tono, mensaje);
         synchronized (eventos) {
