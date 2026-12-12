@@ -1,4 +1,9 @@
-"""Copia ventas y expande bloqueos publicados sin modificar los archivos originales."""
+"""Prepara el directorio de datos del despliegue sin modificar los archivos originales.
+
+La solucion entregada no lleva ventas (data historica/proyectada) ni bloqueos: se cargan
+desde la web (bloques A y B de la hoja de evaluacion, POST /api/datos/ventas y
+/api/datos/bloqueos). Si el origen los trae igual se copian y expanden, como antes.
+Siempre se preparan la flota y el plan de mantenimiento preventivo."""
 import datetime
 import re
 import argparse
@@ -10,6 +15,10 @@ import shutil
 analizador = argparse.ArgumentParser(description=__doc__)
 analizador.add_argument('origen', type=Path)
 analizador.add_argument('destino', type=Path)
+analizador.add_argument('--desde', type=int, default=2026,
+                        help='Primer ano del mantenimiento si el origen no trae ventas.')
+analizador.add_argument('--hasta', type=int, default=2030,
+                        help='Ultimo ano del mantenimiento si el origen no trae ventas.')
 argumentos = analizador.parse_args()
 origen = argumentos.origen.resolve()
 destino = argumentos.destino.resolve()
@@ -17,8 +26,8 @@ if destino.exists():
     raise SystemExit('El destino debe ser un directorio nuevo para evitar mezclar datos.')
 ventas = sorted(origen.rglob('ventas.20*.txt'))
 bloqueos = sorted(origen.rglob('bloqueo.*.txt'))
-if not ventas or not bloqueos:
-    raise SystemExit('No se encontraron las ventas y bloqueos publicados.')
+if argumentos.desde > argumentos.hasta:
+    raise SystemExit('--desde no puede ser mayor que --hasta.')
 for nombre in ['ventas', 'bloqueos', 'mantenimiento']:
     (destino / nombre).mkdir(parents=True, exist_ok=True)
 manifiesto = []
@@ -78,7 +87,8 @@ if archivosFlota:
     manifiesto.append({'archivo': str(archivosFlota[0].relative_to(origen)),
                        'sha256': hashlib.sha256(archivosFlota[0].read_bytes()).hexdigest()})
 (destino / 'manifiesto.json').write_text(json.dumps(manifiesto, indent=2) + '\n', encoding='utf-8')
-print(f'{len(ventas)} archivos de ventas y {len(bloqueos)} de bloqueos preparados en {destino}')
+print(f'{len(ventas)} archivos de ventas y {len(bloqueos)} de bloqueos preparados en {destino}'
+      + ('' if ventas or bloqueos else ' (se cargan desde la web)'))
 print('Flota: ' + ', '.join(f'{p}={n}' for p, n in sorted(flota.items())))
 
 archivosMantenimiento = sorted(origen.rglob('mant.preventivo.09.10*'))
@@ -95,8 +105,8 @@ for registro in archivo.read_text(encoding='utf-8-sig').split():
 esperados = {f'{tipo}{numero:02d}' for tipo, cantidad in flota.items() for numero in range(1, cantidad + 1)}
 if len(patron) != len(esperados) or {fila[2] for fila in patron} != esperados:
     raise ValueError(f'El patron debe programar una vez cada una de las {len(esperados)} unidades de la flota.')
-# El plan se repite en todos los anos que cubren las ventas.
-anos = sorted({int(a.name.split('.')[1][:4]) for a in ventas})
+# El plan se repite en todos los anos que cubren las ventas; sin ventas, en --desde..--hasta.
+anos = sorted({int(a.name.split('.')[1][:4]) for a in ventas}) or [argumentos.desde, argumentos.hasta]
 ajustados = 0
 total = 0
 for ano in range(anos[0], anos[-1] + 1):

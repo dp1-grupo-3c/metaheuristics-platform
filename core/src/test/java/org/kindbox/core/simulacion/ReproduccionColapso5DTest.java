@@ -46,7 +46,9 @@ class ReproduccionColapso5DTest {
     @Test
     @DisplayName("La 5D del 12/11/2026 11:25 con ALNS por iteraciones culmina sin colapso")
     void culminaSinColapso() throws IOException {
-        assumeTrue(Files.isDirectory(DATOS), "sin " + DATOS.toAbsolutePath());
+        // La entrega final no trae ventas ni bloqueos en data_dp1: se cargan desde la web.
+        assumeTrue(Files.isRegularFile(DATOS.resolve("ventas").resolve("ventas.202611.txt")),
+                "sin ventas de noviembre de 2026 en " + DATOS.toAbsolutePath());
         ConfiguracionEscenario configuracion = new ConfiguracionEscenario(TipoEscenario.SIMULACION_5D,
                 PRIMER_DIA, PRIMER_DIA.plusDays(4), 30, 240.0, ModoReloj.LIBRE, "ALNS", SEMILLA_WEB, 5,
                 true, 0.02, true, MINUTO_INICIAL);

@@ -21,9 +21,14 @@ python3 despliegue/preparar_datos.py /ruta/c.1inf54.26-2.data_publicada /ruta/da
 bash despliegue/empacar.sh /ruta/datos-kindbox
 ```
 
-El preparador exige un destino nuevo. Copia las 36 ventas mensuales, expande los
-segmentos de bloqueos y genera 666 registros de mantenimiento en 18 bimestres
-(2026–2028), repitiendo días y unidades del archivo publicado de septiembre/octubre.
+**La solución entregada no trae ventas (data histórica/proyectada) ni bloqueos.**
+`despliegue/datos-publicados.zip` solo contiene `flota.txt` y `mant.preventivo.09.10.txt`.
+Ventas y bloqueos se cargan en la solución desplegada desde la pantalla de Datos
+(bloques A y B de la hoja de evaluación), que también permite ingresar los parámetros.
+El preparador exige un destino nuevo. Si el origen trae ventas o bloqueos los copia y
+expande; sin ellos deja `ventas/` y `bloqueos/` vacíos. Genera el mantenimiento por
+bimestres en los años de las ventas o, si no hay ventas, en `--desde`..`--hasta`
+(2026–2030 por defecto), repitiendo días y unidades del archivo publicado de septiembre/octubre.
 Conserva las huellas de los originales y la regla de generación. No modifica la fuente.
 La flota inicial tiene 10 autos, 15 motos y 12 bicicletas; se cambia en `flota.txt`
 antes de una corrida. Cada corrida captura su flota al arrancar.

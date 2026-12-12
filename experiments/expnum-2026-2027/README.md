@@ -1,8 +1,12 @@
 # Experimentacion numerica local: 2026–2027
 
 Ejecutor de las **5.256 corridas** del diseno IEN 2.1: D = 2.920, F = 876,
-P = 1.460. Incluye los 49 archivos publicados necesarios en un ZIP de unos
-1,1 MB, con sus hashes originales. No hace falta copiar nada desde la otra PC.
+P = 1.460. Usa los 49 archivos publicados de `datos-publicados.json`.
+
+> **Entrega final:** el ZIP `datos-publicados.zip` (ventas y bloqueos) se retiró de la
+> solución entregada, que no debe llevar data histórica/proyectada ni bloqueos. Para
+> repetir la campaña, coloque aquí ese ZIP con los archivos publicados por el curso;
+> `ejecutar.py` verifica cada archivo contra los hashes de `datos-publicados.json`.
 Las 100.010 ventas de enero de 2026 a diciembre de 2027 se usan sin escalarlas.
 Los resultados de esta campana permanecen pendientes hasta ejecutar y auditar.
 
