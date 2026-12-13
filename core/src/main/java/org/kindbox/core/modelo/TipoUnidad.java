@@ -17,13 +17,20 @@ public enum TipoUnidad {
 
     private final String prefijo;
     private final String etiqueta;
-    private final int capacidad;
+    private final int capacidadPorDefecto;
+    /**
+     * Capacidad vigente en paquetes. Arranca en la del enunciado y solo se cambia con
+     * {@link #capacidad(int)} cuando no hay ejecuciones en curso, de modo que una corrida
+     * nunca ve dos capacidades distintas para el mismo tipo.
+     */
+    private volatile int capacidad;
     private final double velocidadPorDefecto;
     private final double costoPorKm;
 
     TipoUnidad(String prefijo, String etiqueta, int capacidad, double velocidadPorDefecto, double costoPorKm) {
         this.prefijo = prefijo;
         this.etiqueta = etiqueta;
+        this.capacidadPorDefecto = capacidad;
         this.capacidad = capacidad;
         this.velocidadPorDefecto = velocidadPorDefecto;
         this.costoPorKm = costoPorKm;
@@ -39,9 +46,34 @@ public enum TipoUnidad {
         return etiqueta;
     }
 
-    /** Capacidad en paquetes del producto P. */
+    /** Capacidad vigente en paquetes del producto P. */
     public int capacidad() {
         return capacidad;
+    }
+
+    /** Capacidad en paquetes que fija el enunciado. */
+    public int capacidadPorDefecto() {
+        return capacidadPorDefecto;
+    }
+
+    /**
+     * Cambia la capacidad vigente del tipo. Quien lo invoca debe garantizar que no hay
+     * ejecuciones en curso; rige desde la siguiente carga de escenario u operacion.
+     *
+     * @param paquetes capacidad positiva en paquetes
+     */
+    public void capacidad(int paquetes) {
+        if (paquetes < 1) {
+            throw new IllegalArgumentException("La capacidad de " + etiqueta + " debe ser positiva y es " + paquetes);
+        }
+        capacidad = paquetes;
+    }
+
+    /** Devuelve todos los tipos a la capacidad del enunciado. */
+    public static void restablecerCapacidades() {
+        for (TipoUnidad t : values()) {
+            t.capacidad = t.capacidadPorDefecto;
+        }
     }
 
     /** Velocidad por defecto en Km/h, segun el enunciado. */

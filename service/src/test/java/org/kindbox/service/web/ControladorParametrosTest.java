@@ -49,6 +49,7 @@ class ControladorParametrosTest {
     @AfterEach
     void restablecer() {
         TipoAveria.restablecerAtributos();
+        TipoUnidad.restablecerCapacidades();
     }
 
     @Test
@@ -148,6 +149,36 @@ class ControladorParametrosTest {
     }
 
     @Test
+    void cambiaLaCapacidadDeUnTipoYRigeEnLaSiguienteCarga() throws Exception {
+        mvc.perform(put("/api/parametros/flota").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unidades\":{\"AUTO\":{\"capacidad\":30},\"MOTO\":{\"capacidad\":8}}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipos[0].tipo").value("AUTO"))
+                .andExpect(jsonPath("$.tipos[0].capacidad").value(30))
+                .andExpect(jsonPath("$.tipos[1].capacidad").value(8));
+        assertEquals(30, TipoUnidad.AUTO.capacidad());
+        assertEquals(24, TipoUnidad.AUTO.capacidadPorDefecto());
+        RepositorioDatos.DatosEscenario datos = repositorio.cargar(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 1));
+        assertEquals(30, datos.unidades().stream().filter(u -> u.tipo() == TipoUnidad.AUTO)
+                .findFirst().orElseThrow().capacidad());
+    }
+
+    @Test
+    void conEjecucionActivaNoCambiaLaCapacidad() throws Exception {
+        try (var reserva = coordinador.reservar("operacion")) {
+            mvc.perform(put("/api/parametros/flota").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"unidades\":{\"AUTO\":{\"capacidad\":30,\"kmPorHora\":50}}}"))
+                    .andExpect(status().isConflict());
+            // Repetir la capacidad vigente no es un cambio: la velocidad se aplica.
+            mvc.perform(put("/api/parametros/flota").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"unidades\":{\"AUTO\":{\"capacidad\":24,\"kmPorHora\":50}}}"))
+                    .andExpect(status().isOk());
+        }
+        assertEquals(24, TipoUnidad.AUTO.capacidad());
+        assertEquals(50.0, parametros.velocidad(TipoUnidad.AUTO));
+    }
+
+    @Test
     void rechazaFlotasInvalidasSinAplicarNada() throws Exception {
         String[] cuerpos = {
                 "{}",
@@ -159,6 +190,10 @@ class ControladorParametrosTest {
                 "{\"unidades\":{\"AUTO\":{\"cantidad\":100}}}",
                 "{\"unidades\":{\"AUTO\":{\"cantidad\":-1}}}",
                 "{\"unidades\":{\"AUTO\":{\"cantidad\":3,\"kmPorHora\":0}}}",
+                "{\"unidades\":{\"AUTO\":{\"capacidad\":0}}}",
+                "{\"unidades\":{\"AUTO\":{\"capacidad\":1000}}}",
+                "{\"unidades\":{\"AUTO\":{\"capacidad\":2.5}}}",
+                "{\"unidades\":{\"AUTO\":{\"capacidad\":30},\"MOTO\":{\"cantidad\":-1}}}",
                 flota(0, 50, 0, 0)
         };
         for (String cuerpo : cuerpos) {
@@ -167,6 +202,7 @@ class ControladorParametrosTest {
         }
         assertEquals(40.0, parametros.velocidad(TipoUnidad.AUTO));
         assertEquals(10, repositorio.cantidadesFlotaVigentes().get(TipoUnidad.AUTO));
+        assertEquals(24, TipoUnidad.AUTO.capacidad());
         assertEquals(0, parametros.version());
     }
 

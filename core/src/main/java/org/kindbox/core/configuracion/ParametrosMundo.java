@@ -211,7 +211,7 @@ public record ParametrosMundo(
         int[] cantidades = {10, 15, 12};
         List<TipoUnidadParam> flota = new ArrayList<>();
         for (TipoUnidad t : TipoUnidad.values()) {
-            flota.add(new TipoUnidadParam(t.prefijo(), t.etiqueta(), cantidades[t.ordinal()], t.capacidad(),
+            flota.add(new TipoUnidadParam(t.prefijo(), t.etiqueta(), cantidades[t.ordinal()], t.capacidadPorDefecto(),
                     t.velocidadPorDefecto(), t.costoPorKm(), GeneradorAverias.FACTORES_POR_DEFECTO[t.ordinal()]));
         }
         List<TipoAveriaParam> averias = List.of(

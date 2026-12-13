@@ -1757,6 +1757,7 @@ public class MotorEjecucion {
                 nodosPorPunto, estado.bloqueos().mascaraBloqueada(minuto), oraculo);
 
         InstanciaPlanificacion.Constructor constructor = InstanciaPlanificacion.constructor()
+                .pausaTrasPrimeraEntrega(operacion)
                 .minutoActual(minuto)
                 .parametros(foto)
                 .matriz(matriz);

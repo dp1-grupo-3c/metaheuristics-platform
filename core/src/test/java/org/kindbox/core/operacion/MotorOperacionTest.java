@@ -173,6 +173,26 @@ class MotorOperacionTest {
         }
     }
 
+    @Test void conLaVentanaDeAlimentacionAbiertaLaUnidadSaleSinEsperarLaPausa() throws Exception {
+        // 12:38 en Lima, ventana de la pausa abierta hasta las 13:00, y un destino de la prueba
+        // OpeDiaDia: antes la unidad tomaba la pausa en el almacen y salia una hora despues.
+        var reloj = new Reloj("2026-12-12T17:38:00Z");
+        var algoritmo = new Constructivo();
+        try (var motor = crear(reloj, algoritmo)) {
+            motor.aceptar(pedido("lejano", 5, 69, 49));
+            esperarPlan(motor, algoritmo);
+            for (int minuto = 0; minuto < 10; minuto++) {
+                reloj.avanzar(1);
+                motor.actualizar();
+                assertNotEquals(EstadoUnidad.EN_ALIMENTACION, motor.vista().instantanea().unidades().getFirst().estado());
+            }
+            var unidad = motor.vista().instantanea().unidades().getFirst();
+            assertEquals(EstadoUnidad.EN_RUTA, unidad.estado());
+            assertNotEquals(Almacen.crearCentral().nodo(), Ciudad.nodo(unidad.x(), unidad.y()),
+                    "a los diez minutos la unidad ya dejo el almacen central");
+        }
+    }
+
     @Test void cadaPedidoPlanificadoTraeSusEnvios() throws Exception {
         var reloj = new Reloj("2026-10-28T17:00:00Z");
         var algoritmo = new Constructivo();
