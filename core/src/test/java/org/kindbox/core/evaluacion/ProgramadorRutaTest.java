@@ -203,6 +203,69 @@ class ProgramadorRutaTest {
         assertTrue(ruta.minutoFin() <= CIERRE_TURNO, "la ruta con pausa sigue cerrando dentro del turno");
     }
 
+    /** Indice de la primera parada del tipo dado, o -1. */
+    private static int indice(List<Parada> paradas, TipoParada tipo) {
+        for (int i = 0; i < paradas.size(); i++) {
+            if (paradas.get(i).tipo() == tipo) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static InstanciaPlanificacion conAutoA(long arranque, List<Pedido> pedidos, boolean operacionDiaria) {
+        return InstanciasDePrueba.fotografia(arranque, pedidos, List.of(InstanciasDePrueba.unidad("TA01", arranque)),
+                -1, InstanciasDePrueba.parametros(), InstanciasDePrueba.INVENTARIO_PLENO, operacionDiaria);
+    }
+
+    @Test
+    @DisplayName("Operacion diaria: con la ventana abierta y un destino lejano la unidad sale sin esperar la pausa")
+    void operacionDiariaNoTomaLaPausaAntesDeSalir() {
+        // 12:38 con la ventana de alimentacion abierta hasta las 13:00, y el destino de la
+        // prueba OpeDiaDia (69,49): la primera entrega termina pasadas las 13:00.
+        long arranque = 758;
+        List<Pedido> pedidos = List.of(InstanciasDePrueba.pedido(0, 69, 49, 5, arranque, 36));
+
+        InstanciaPlanificacion simulacion = conAutoA(arranque, pedidos, false);
+        Programacion antes = new ProgramadorRuta(simulacion).programar(0, new int[] {0}, new int[] {5}, 1, true);
+        List<Parada> paradasSimulacion = antes.ruta().paradas();
+        assertTrue(indice(paradasSimulacion, TipoParada.ALIMENTACION) >= 0
+                        && indice(paradasSimulacion, TipoParada.ALIMENTACION) < indice(paradasSimulacion, TipoParada.ENTREGA),
+                "en las simulaciones se conserva la regla anterior: pausa antes de salir; paradas " + paradasSimulacion);
+
+        InstanciaPlanificacion operacion = conAutoA(arranque, pedidos, true);
+        ProgramadorRuta programador = new ProgramadorRuta(operacion);
+        Programacion programacion = programador.programar(0, new int[] {0}, new int[] {5}, 1, true);
+        assertTrue(programacion.factible());
+        assertFalse(programador.ultimaIncluyePausa(), "la pausa no cabe tras la entrega y no se toma antes de salir");
+        assertEquals(-1, indice(programacion.ruta().paradas(), TipoParada.ALIMENTACION));
+        assertTrue(programacion.minutoFin() < antes.minutoFin(), "la entrega llega una hora antes");
+        assertTrue(new VerificadorRestricciones().verificarRuta(operacion, programacion.ruta()).factible());
+    }
+
+    @Test
+    @DisplayName("Operacion diaria: si cabe, la pausa va justo despues de la primera entrega")
+    void operacionDiariaUbicaLaPausaTrasLaPrimeraEntrega() {
+        // 11:30: la primera entrega cierra a las 12:39 y la pausa todavia puede empezar.
+        long arranque = 690;
+        List<Pedido> pedidos = List.of(
+                InstanciasDePrueba.pedido(0, 27, 20, 5, arranque, 36),
+                InstanciasDePrueba.pedido(1, 30, 20, 5, arranque, 36));
+        InstanciaPlanificacion operacion = conAutoA(arranque, pedidos, true);
+        ProgramadorRuta programador = new ProgramadorRuta(operacion);
+
+        Programacion programacion = programador.programar(0, new int[] {0, 1}, new int[] {5, 5}, 2, true);
+
+        assertTrue(programacion.factible());
+        assertTrue(programador.ultimaIncluyePausa());
+        List<Parada> paradas = programacion.ruta().paradas();
+        int pausa = indice(paradas, TipoParada.ALIMENTACION);
+        int entrega = indice(paradas, TipoParada.ENTREGA);
+        assertEquals(entrega + 1, pausa, "la pausa sigue a la primera entrega; paradas " + paradas);
+        assertTrue(paradas.get(pausa).minutoLlegada() <= 780, "la pausa arranca dentro de la ventana");
+        assertTrue(new VerificadorRestricciones().verificarRuta(operacion, programacion.ruta()).factible());
+    }
+
     @Test
     @DisplayName("Sin sitio para la pausa la ruta se programa sin ella y no se marca infactible por eso")
     void sinHolguraLaRutaSeProgramaSinPausa() {

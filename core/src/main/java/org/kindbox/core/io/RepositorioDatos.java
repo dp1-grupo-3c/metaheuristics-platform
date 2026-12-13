@@ -365,9 +365,9 @@ public final class RepositorioDatos {
     private static void avisarDiscrepancias(LectorFlota.FlotaLeida flota, String archivo, List<String> avisos) {
         for (TipoUnidad tipo : TipoUnidad.values()) {
             Integer capacidad = flota.capacidades().get(tipo);
-            if (capacidad != null && capacidad != tipo.capacidad()) {
+            if (capacidad != null && capacidad != tipo.capacidadPorDefecto()) {
                 avisos.add(archivo + ": declara capacidad " + capacidad + " para " + tipo.etiqueta()
-                        + " y el enunciado fija " + tipo.capacidad());
+                        + " y el enunciado fija " + tipo.capacidadPorDefecto());
             }
             Double velocidad = flota.velocidades().get(tipo);
             if (velocidad != null && velocidad != tipo.velocidadPorDefecto()) {

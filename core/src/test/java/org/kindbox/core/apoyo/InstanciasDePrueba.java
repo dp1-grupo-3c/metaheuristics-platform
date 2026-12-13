@@ -87,6 +87,14 @@ public final class InstanciasDePrueba {
     public static InstanciaPlanificacion fotografia(long minutoActual, List<Pedido> pedidos,
                                                     List<UnidadTransporte> unidades, long finHorizonte,
                                                     ParametrosOperacion parametros, int inventarioIntermedio) {
+        return fotografia(minutoActual, pedidos, unidades, finHorizonte, parametros, inventarioIntermedio, false);
+    }
+
+    /** La misma fotografia, con la regla de la pausa de la operacion diaria si se indica. */
+    public static InstanciaPlanificacion fotografia(long minutoActual, List<Pedido> pedidos,
+                                                    List<UnidadTransporte> unidades, long finHorizonte,
+                                                    ParametrosOperacion parametros, int inventarioIntermedio,
+                                                    boolean operacionDiaria) {
         List<Almacen> almacenes = Almacen.todos();
         int[] nodos = new int[almacenes.size() + pedidos.size() + unidades.size()];
         int k = 0;
@@ -102,6 +110,7 @@ public final class InstanciasDePrueba {
         MatrizDistanciasReticula matriz = MatrizDistanciasReticula.construir(nodos, null);
 
         InstanciaPlanificacion.Constructor constructor = InstanciaPlanificacion.constructor()
+                .pausaTrasPrimeraEntrega(operacionDiaria)
                 .minutoActual(minutoActual)
                 .parametros(parametros.instantanea())
                 .matriz(matriz);

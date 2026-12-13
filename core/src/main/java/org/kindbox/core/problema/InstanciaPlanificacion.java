@@ -58,6 +58,7 @@ public final class InstanciaPlanificacion {
     private final long[] unidadMinutoFinHorizonte;
     private final boolean[] unidadAlimentada;
     private final boolean[] unidadRetornaAlCentral;
+    private final boolean pausaTrasPrimeraEntrega;
 
     private final Map<Integer, Integer> indicePorIdPedido;
     private final Map<String, Integer> indicePorCodigoUnidad;
@@ -65,6 +66,7 @@ public final class InstanciaPlanificacion {
 
     private InstanciaPlanificacion(Constructor c) {
         this.minutoActual = c.minutoActual;
+        this.pausaTrasPrimeraEntrega = c.pausaTrasPrimeraEntrega;
         this.parametros = c.parametros;
         this.matriz = c.matriz;
 
@@ -275,6 +277,15 @@ public final class InstanciaPlanificacion {
     /** La pausa de esta jornada ya fue iniciada y no debe repetirse al replanificar. */
     public boolean unidadAlimentada(int i) { return unidadAlimentada[i]; }
 
+    /**
+     * Regla de la operacion diaria: la pausa de alimentacion solo se ubica despues de la
+     * primera entrega de la ruta, de modo que una unidad nunca espera una hora en el almacen
+     * antes de salir con pedidos. Si no cabe ahi, la ruta va sin pausa y la pausa de la
+     * jornada sigue pendiente para las replanificaciones siguientes. Las simulaciones no la
+     * usan.
+     */
+    public boolean pausaTrasPrimeraEntrega() { return pausaTrasPrimeraEntrega; }
+
     /** El mantenimiento del proximo dia exige reservar el retorno al central. */
     public boolean unidadRetornaAlCentral(int i) { return unidadRetornaAlCentral[i]; }
 
@@ -360,6 +371,14 @@ public final class InstanciaPlanificacion {
             return this;
         }
         private final Map<Integer, String> asignacionVigente = new HashMap<>();
+
+        private boolean pausaTrasPrimeraEntrega;
+
+        /** Activa la regla de la pausa de la operacion diaria; ver {@link #pausaTrasPrimeraEntrega()}. */
+        public Constructor pausaTrasPrimeraEntrega(boolean activa) {
+            this.pausaTrasPrimeraEntrega = activa;
+            return this;
+        }
 
         public Constructor minutoActual(long minuto) {
             this.minutoActual = minuto;

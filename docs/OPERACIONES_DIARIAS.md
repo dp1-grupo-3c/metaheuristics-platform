@@ -16,6 +16,8 @@ La primera operacion inicia en la fecha y hora del servidor en `America/Lima`. T
 
 El nucleo representa el tiempo en minutos enteros. La fecha efectiva de registro manual se asigna al aplicar el comando y se trunca al minuto. La reposicion conserva la convencion existente del minuto 1439 del dia. La hora de servicio es de 60 minutos por entrega, incluida cada entrega parcial; el plazo de un pedido limita la llegada al destino y no agrega esa hora al compromiso.
 
+La pausa de alimentacion sigue la regla de las simulaciones (una hora continua por jornada, entre una hora despues del inicio del turno y dos horas antes de su cierre: 08:00-13:00, 16:00-21:00 y 00:00-05:00) con una diferencia: en la operacion diaria solo se ubica despues de la primera entrega de la ruta. Sin ella, una unidad planificada con la ventana ya abierta tomaria la pausa en el almacen antes de salir y los pedidos esperarian una hora. Si la pausa no cabe tras la primera entrega dentro de la ventana, la ruta se programa sin pausa y esta queda pendiente para las replanificaciones siguientes de la jornada; el verificador exige la pausa por jornada y no por ruta. Las simulaciones 5D y de colapso no cambian.
+
 La agenda se extiende al cruzar la fecha y cubre tres dias futuros. Conserva servicios, rutas, cargas, pendientes e incidencias. Una operacion sin pedidos sigue esperando entradas. El planificador se convoca al aplicar un pedido, por incidencias y reposicion, y periodicamente segun el intervalo configurado.
 
 ## API

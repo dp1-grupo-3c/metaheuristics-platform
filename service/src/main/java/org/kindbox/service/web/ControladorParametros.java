@@ -52,6 +52,9 @@ public class ControladorParametros {
 
     private static final Logger LOG = LoggerFactory.getLogger(ControladorParametros.class);
 
+    /** Tope de capacidad por unidad, en paquetes, para rechazar valores evidentemente erroneos. */
+    static final int CAPACIDAD_MAXIMA = 999;
+
     private final ParametrosOperacion parametros;
     private final RepositorioDatos repositorio;
     private final CoordinadorEjecucion coordinador;
@@ -136,14 +139,16 @@ public class ControladorParametros {
         return vista();
     }
 
-    // Se valida todo antes de aplicar; la velocidad va en caliente y la cantidad exige no tener una simulacion.
+    // Se valida todo antes de aplicar; la velocidad va en caliente, la cantidad exige no tener una simulacion
+    // y la capacidad exige no tener ninguna ejecucion, porque el motor la lee en vivo.
     @PutMapping("/flota")
     public synchronized VistaParametros flota(@RequestBody SolicitudFlota solicitud) {
         if (solicitud == null || solicitud.unidades() == null || solicitud.unidades().isEmpty()) {
             throw new SolicitudInvalida("Faltan las unidades por tipo, por ejemplo"
-                    + " {\"unidades\":{\"AUTO\":{\"cantidad\":10,\"kmPorHora\":40}}}");
+                    + " {\"unidades\":{\"AUTO\":{\"cantidad\":10,\"capacidad\":24,\"kmPorHora\":40}}}");
         }
         Map<TipoUnidad, Integer> cantidades = new EnumMap<>(TipoUnidad.class);
+        Map<TipoUnidad, Integer> capacidades = new EnumMap<>(TipoUnidad.class);
         Map<TipoUnidad, Double> velocidades = new EnumMap<>(TipoUnidad.class);
         Set<TipoUnidad> vistos = EnumSet.noneOf(TipoUnidad.class);
         for (Map.Entry<String, SolicitudFlota.UnidadesTipo> entrada : solicitud.unidades().entrySet()) {
@@ -152,8 +157,19 @@ public class ControladorParametros {
                 throw new SolicitudInvalida("El tipo " + tipo.name() + " aparece mas de una vez");
             }
             SolicitudFlota.UnidadesTipo unidades = entrada.getValue();
-            if (unidades == null || (unidades.cantidad() == null && unidades.kmPorHora() == null)) {
-                throw new SolicitudInvalida("Falta la cantidad o la velocidad de " + tipo.name());
+            if (unidades == null || (unidades.cantidad() == null && unidades.kmPorHora() == null
+                    && unidades.capacidad() == null)) {
+                throw new SolicitudInvalida("Falta la cantidad, la capacidad o la velocidad de " + tipo.name());
+            }
+            if (unidades.capacidad() != null) {
+                double capacidad = unidades.capacidad().doubleValue();
+                if (capacidad != Math.rint(capacidad) || capacidad < 1 || capacidad > CAPACIDAD_MAXIMA) {
+                    throw new SolicitudInvalida("La capacidad de " + tipo.name() + " debe ser un entero entre 1 y "
+                            + CAPACIDAD_MAXIMA + " y es " + unidades.capacidad());
+                }
+                if ((int) capacidad != tipo.capacidad()) {
+                    capacidades.put(tipo, (int) capacidad);
+                }
             }
             if (unidades.cantidad() != null) {
                 double cantidad = unidades.cantidad().doubleValue();
@@ -180,6 +196,13 @@ public class ControladorParametros {
         }
         Map<TipoUnidad, Integer> nuevas = new EnumMap<>(vigentes);
         nuevas.putAll(cantidades);
+        if (!capacidades.isEmpty()) {
+            String activa = coordinador.ejecucionActiva();
+            if (activa != null) {
+                throw new ConflictoDeEstado("Hay una ejecucion activa de " + activa
+                        + "; la capacidad de las unidades solo se puede cambiar sin ejecuciones en curso");
+            }
+        }
         if (!nuevas.equals(vigentes)) {
             // La operacion diaria lee la flota solo al iniciar: el cambio queda para la proxima.
             String activa = coordinador.ejecucionActiva();
@@ -195,6 +218,11 @@ public class ControladorParametros {
                 throw new ErrorDeDatos("No se pudo leer la flota del directorio de datos", e);
             }
             LOG.info("Cantidades de la flota cambiadas a {}; rigen desde la proxima ejecucion", nuevas);
+        }
+        for (Map.Entry<TipoUnidad, Integer> entrada : capacidades.entrySet()) {
+            entrada.getKey().capacidad(entrada.getValue());
+            LOG.info("Capacidad de {} cambiada a {} paquetes; rige desde la proxima ejecucion",
+                    entrada.getKey().etiqueta(), entrada.getValue());
         }
         for (Map.Entry<TipoUnidad, Double> entrada : velocidades.entrySet()) {
             if (parametros.velocidad(entrada.getKey()) != entrada.getValue()) {

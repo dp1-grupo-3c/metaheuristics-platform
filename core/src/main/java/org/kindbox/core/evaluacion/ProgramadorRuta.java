@@ -45,6 +45,13 @@ import org.kindbox.core.problema.Ruta;
  * igualdad de plazos incumplidos el criterio de menor costo se reduce a terminar lo antes
  * posible, y a igualdad de instante de fin se prefiere la pausa mas temprana.</p>
  *
+ * <p>En la operacion diaria ({@link InstanciaPlanificacion#pausaTrasPrimeraEntrega()}) solo
+ * se admiten las posiciones posteriores a la primera entrega de la ruta. Sin esa regla, toda
+ * unidad planificada con la ventana de la pausa ya abierta la tomaria antes de salir y los
+ * pedidos esperarian una hora con la unidad detenida en el almacen. Si ninguna posicion
+ * posterior cabe, la ruta se programa sin pausa, como en cualquier tramo sin sitio para ella,
+ * y la pausa de la jornada queda pendiente para las replanificaciones siguientes.</p>
+ *
  * <p>La pausa es exigible <b>por jornada</b> y no por ruta. Una ruta es solo el tramo de la
  * jornada que alcanza a planificarse en esta iteracion, de modo que cuando el turno ya
  * arranco hace mas de lo que permite la ventana, o cuando ninguna posicion admite la pausa
@@ -482,8 +489,20 @@ public final class ProgramadorRuta {
             holguraSufijo[j] = Math.min(holguraSufijo[j + 1], holgura);
         }
 
+        // Operacion diaria: la pausa solo despues de la primera entrega de la ruta.
+        int primeraPosicion = 0;
+        if (instancia.pausaTrasPrimeraEntrega()) {
+            primeraPosicion = paradas + 1;
+            for (int j = 0; j < paradas; j++) {
+                if (claseParada[j] == ENTREGA) {
+                    primeraPosicion = j + 1;
+                    break;
+                }
+            }
+        }
+
         long mejorDesplazamiento = Long.MAX_VALUE;
-        for (int k = 0; k <= paradas; k++) {
+        for (int k = primeraPosicion; k <= paradas; k++) {
             long salidaPrevia = k == 0 ? minutoInicio : salidaParada[k - 1];
             // Si la unidad todavia no entro en la ventana, la pausa espera a que abra.
             long arranque = Math.max(salidaPrevia, ventanaDesde);
